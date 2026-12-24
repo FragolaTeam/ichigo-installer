@@ -1,0 +1,38 @@
+# CI for ichigo-installer: the steps of `build-aux/check.sh full`, plus the rule self-test and a build.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    # ubuntu-latest ships python3 (architecture contracts) and cmake (native dependencies).
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      # The repository has no rust-toolchain.toml: CI follows current stable.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Architecture contracts
+        run: |
+          python3 build-aux/check-contracts.py
+          python3 build-aux/check-contracts.py --self-test
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Build
+        run: cargo build --locked --all-targets
+      - name: Test
+        run: cargo test --locked

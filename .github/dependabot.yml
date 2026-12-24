@@ -1,0 +1,15 @@
+# Weekly dependency update PRs; CI validates each one.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Pinned by `rev` and bumped deliberately (AGENTS.md, "Gotchas").
+      - dependency-name: ichigo-patcher
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -1,0 +1,375 @@
+archive.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum ArchiveKind
+archive.rs: [pub enum ArchiveKind] Tar,
+archive.rs: [pub enum ArchiveKind] TarGz,
+archive.rs: [pub enum ArchiveKind] TarXz,
+archive.rs: [pub enum ArchiveKind] TarZst,
+archive.rs: [pub enum ArchiveKind] Zip,
+archive.rs: [impl ArchiveKind] pub fn from_name(name: &str) -> Option<Self>
+archive.rs: [impl ArchiveKind] pub fn sniff(path: &Path) -> Option<Self>
+archive.rs: [impl ArchiveKind] pub fn detect(path: &Path) -> Option<Self>
+archive.rs: #[derive(Debug, Clone, Copy, Default)] pub struct ExtractOptions
+archive.rs: [pub struct ExtractOptions] pub strip_root: bool,
+archive.rs: pub fn extract_blocking(archive: &Path, dest: &Path, options: ExtractOptions, ctx: &JobContext) -> Result<()>
+archive.rs: pub async fn extract(archive: &Path, dest: &Path, options: ExtractOptions, ctx: &JobContext) -> Result<()>
+download.rs: #[derive(Debug, Clone)] pub struct DownloadSpec
+download.rs: [pub struct DownloadSpec] pub url: String,
+download.rs: [pub struct DownloadSpec] pub dest: PathBuf,
+download.rs: [pub struct DownloadSpec] pub checksum: Option<Checksum>,
+download.rs: [impl DownloadSpec] pub fn new(url: impl Into<String>, dest: impl Into<PathBuf>) -> Self
+download.rs: [impl DownloadSpec] pub fn with_checksum(mut self, checksum: Checksum) -> Self
+download.rs: pub async fn download_file(http: &Http, spec: &DownloadSpec, ctx: &JobContext) -> Result<u64>
+error.rs: pub type Result<T, E = InstallError> = std::result::Result<T, E>;
+error.rs: #[derive(Debug, thiserror::Error)] pub enum InstallError
+error.rs: [pub enum InstallError] Cancelled,
+error.rs: [pub enum InstallError] Network(String),
+error.rs: [pub enum InstallError] HttpStatus { url: String, status: u16 },
+error.rs: [pub enum InstallError] ChecksumMismatch {
+error.rs: [pub enum InstallError] file: String,
+error.rs: [pub enum InstallError] expected: String,
+error.rs: [pub enum InstallError] actual: String,
+error.rs: [pub enum InstallError] },
+error.rs: [pub enum InstallError] NoSpace {
+error.rs: [pub enum InstallError] path: PathBuf,
+error.rs: [pub enum InstallError] needed: u64,
+error.rs: [pub enum InstallError] available: u64,
+error.rs: [pub enum InstallError] },
+error.rs: [pub enum InstallError] Io {
+error.rs: [pub enum InstallError] context: String,
+error.rs: [pub enum InstallError] source: io::Error,
+error.rs: [pub enum InstallError] },
+error.rs: [pub enum InstallError] ChunksFailed { failed: u64, first: String },
+error.rs: [pub enum InstallError] UnsupportedArchive(String),
+error.rs: [pub enum InstallError] Archive(String),
+error.rs: [pub enum InstallError] InvalidData(String),
+error.rs: [pub enum InstallError] Incomplete(String),
+error.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ErrorCategory
+error.rs: [pub enum ErrorCategory] Cancelled,
+error.rs: [pub enum ErrorCategory] Network,
+error.rs: [pub enum ErrorCategory] Integrity,
+error.rs: [pub enum ErrorCategory] Disk,
+error.rs: [pub enum ErrorCategory] Data,
+error.rs: [pub enum ErrorCategory] Unsupported,
+error.rs: [pub enum ErrorCategory] Incomplete,
+error.rs: [impl InstallError] pub fn category(&self) -> ErrorCategory
+error.rs: [impl InstallError] pub fn io(context: impl Into<String>, source: io::Error) -> Self
+error.rs: [impl InstallError] pub fn is_cancelled(&self) -> bool
+error.rs: [impl InstallError] pub fn is_transient(&self) -> bool
+error.rs: pub trait IoContext<T>
+error.rs: pub fn format_bytes(bytes: u64) -> String
+extras.rs: pub const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
+extras.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)] pub struct Package
+extras.rs: [pub struct Package] pub package_name: String,
+extras.rs: [pub struct Package] pub version: String,
+extras.rs: [pub struct Package] pub git_url: String,
+extras.rs: [pub struct Package] pub zip_sha256: String,
+extras.rs: [pub struct Package] pub size: u64,
+extras.rs: #[derive(Debug, Clone, Copy)] pub struct GithubRef<'a>
+extras.rs: [pub struct GithubRef<'a>] pub id: &'a str,
+extras.rs: [pub struct GithubRef<'a>] pub repo: &'a str,
+extras.rs: [pub struct GithubRef<'a>] pub asset: &'a str,
+extras.rs: #[derive(Debug, Clone, Copy, Default)] pub struct ExtraOptions
+extras.rs: [pub struct ExtraOptions] pub extract: bool,
+extras.rs: [pub struct ExtraOptions] pub strip_root: bool,
+extras.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub struct InstalledExtra
+extras.rs: [pub struct InstalledExtra] pub version: String,
+extras.rs: [pub struct InstalledExtra] pub changed: bool,
+extras.rs: #[derive(Debug, Clone)] pub struct ExtrasManager
+extras.rs: [impl ExtrasManager] pub fn new(http: Http) -> Self
+extras.rs: [impl ExtrasManager] pub fn with_github_api_base(mut self, base: impl Into<String>) -> Self
+extras.rs: [impl ExtrasManager] pub fn enforce_checksums(mut self, enforce: bool) -> Self
+extras.rs: [impl ExtrasManager] pub fn installed_version(dest: &Path, id: &str) -> Option<String>
+extras.rs: [impl ExtrasManager] pub async fn fetch_github_package(&self, wanted: GithubRef<'_>, ctx: &JobContext) -> Result<Package>
+extras.rs: [impl ExtrasManager] pub async fn ensure_github(&self, wanted: GithubRef<'_>, dest: &Path, options: ExtraOptions, ctx: &JobContext) -> Result<InstalledExtra>
+fsutil.rs: pub fn available_space(path: &Path) -> Option<u64>
+fsutil.rs: pub fn ensure_free_space(path: &Path, needed: u64) -> Result<()>
+fsutil.rs: pub fn atomic_write(path: &Path, contents: &[u8]) -> Result<()>
+fsutil.rs: pub fn sibling(path: &Path, suffix: &str) -> PathBuf
+fsutil.rs: pub fn remove_dir_if_exists(path: &Path) -> Result<()>
+fsutil.rs: pub fn flatten_single_root(dir: &Path) -> Result<bool>
+fsutil.rs: pub fn merge_into(src: &Path, dest: &Path) -> Result<()>
+game.rs: pub use crate::layout::{INSTALLING_MARKER, STAGING_DIRS, VERSION_FILE};
+game.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub enum Unfinished
+game.rs: [pub enum Unfinished] InterruptedOperation,
+game.rs: [pub enum Unfinished] Staging(&'static str),
+game.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub enum GameState
+game.rs: [pub enum GameState] NotInstalled,
+game.rs: [pub enum GameState] Incomplete(Unfinished),
+game.rs: [pub enum GameState] Ready { version: Option<String> },
+game.rs: [impl GameState] pub fn is_ready(&self) -> bool
+game.rs: [impl GameState] pub fn needs_download(&self) -> bool
+game.rs: [impl GameState] pub fn is_resumable(&self) -> bool
+game.rs: [impl GameState] pub fn version(&self) -> Option<&str>
+game.rs: pub fn unfinished_work(dir: &Path) -> Option<Unfinished>
+game.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum InterruptedKind
+game.rs: [pub enum InterruptedKind] FreshInstall,
+game.rs: [pub enum InterruptedKind] UpdateOrRepair,
+game.rs: pub fn interrupted_kind(dir: &Path) -> Option<InterruptedKind>
+game.rs: pub fn clear_staging(dir: &Path) -> Result<()>
+game.rs: pub fn inspect(dir: &Path, has_executable: bool) -> GameState
+game.rs: pub fn installed_version(dir: &Path) -> Option<String>
+game.rs: pub fn begin_install(dir: &Path) -> Result<()>
+game.rs: pub fn finish_install(dir: &Path) -> Result<()>
+game.rs: pub fn write_version(dir: &Path, version: &str) -> Result<()>
+hash.rs: #[derive(Debug, Clone, PartialEq, Eq)] #[non_exhaustive] pub enum Checksum
+hash.rs: [pub enum Checksum] Sha256(String),
+hash.rs: [pub enum Checksum] Md5(String),
+hash.rs: [impl Checksum] pub fn sha256(hex: impl AsRef<str>) -> Result<Self>
+hash.rs: [impl Checksum] pub fn md5(hex: impl AsRef<str>) -> Result<Self>
+hash.rs: [impl Checksum] pub fn expected(&self) -> &str
+hash.rs: pub fn hex(bytes: &[u8]) -> String
+hash.rs: pub fn sha256_file(path: &Path, ctx: &JobContext) -> Result<String>
+hash.rs: pub fn md5_file(path: &Path, ctx: &JobContext) -> Result<String>
+hash.rs: pub fn verify_file(path: &Path, checksum: &Checksum, ctx: &JobContext) -> Result<()>
+hash.rs: pub async fn verify_file_async(path: &Path, checksum: &Checksum, ctx: &JobContext) -> Result<()>
+http.rs: #[derive(Debug, Clone)] pub struct Http
+http.rs: [impl Http] pub fn new(user_agent: impl AsRef<str>) -> Result<Self>
+http.rs: [impl Http] pub fn client(&self) -> &reqwest::Client
+http.rs: [impl Http] pub async fn get_bytes(&self, url: &str, max_len: u64, cancel: &CancelToken) -> Result<Vec<u8>>
+http.rs: [impl Http] pub async fn get_range(&self, url: &str, start: u64, len: u64, cancel: &CancelToken) -> Result<Vec<u8>>
+http.rs: [impl Http] pub async fn get_text(&self, url: &str, cancel: &CancelToken) -> Result<String>
+kuro/mod.rs: pub const STORED_DIR: &str = layout::KURO_STORED_DIR;
+kuro/mod.rs: #[derive(Debug, Clone)] pub struct KuroJob
+kuro/mod.rs: [pub struct KuroJob] pub index_url: String,
+kuro/mod.rs: [pub struct KuroJob] pub base_url: String,
+kuro/mod.rs: [impl KuroJob] pub fn new(index_url: impl Into<String>, base_url: impl Into<String>) -> Self
+kuro/mod.rs: [impl KuroJob] pub fn validate(&self) -> Result<()>
+kuro/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)] pub struct Outcome
+kuro/mod.rs: [pub struct Outcome] pub files: u64,
+kuro/mod.rs: [pub struct Outcome] pub files_trusted: u64,
+kuro/mod.rs: [pub struct Outcome] pub files_verified: u64,
+kuro/mod.rs: [pub struct Outcome] pub files_fetched: u64,
+kuro/mod.rs: [pub struct Outcome] pub files_patched: u64,
+kuro/mod.rs: [pub struct Outcome] pub regions_reused: u64,
+kuro/mod.rs: [pub struct Outcome] pub regions_fetched: u64,
+kuro/mod.rs: [pub struct Outcome] pub bytes_total: u64,
+kuro/mod.rs: [pub struct Outcome] pub bytes_missing: u64,
+kuro/mod.rs: [pub struct Outcome] pub bytes_fetched: u64,
+kuro/mod.rs: [pub struct Outcome] pub files_pruned: u64,
+kuro/mod.rs: #[derive(Debug, Clone)] pub struct KuroInstaller
+kuro/mod.rs: [impl KuroInstaller] pub fn new(http: Http) -> Self
+kuro/mod.rs: [impl KuroInstaller] pub async fn install(&self, game_dir: &Path, job: &KuroJob, ctx: &JobContext) -> Result<Outcome>
+kuro/mod.rs: [impl KuroInstaller] pub async fn repair(&self, game_dir: &Path, job: &KuroJob, ctx: &JobContext) -> Result<Outcome>
+kuro/mod.rs: [impl KuroInstaller] pub async fn plan(&self, game_dir: &Path, job: &KuroJob, ctx: &JobContext) -> Result<Outcome>
+layout.rs: pub const INSTALLING_MARKER: &str = ".berry-installing";
+layout.rs: pub const VERSION_FILE: &str = ".berry-version";
+layout.rs: pub const CONFIG_INI: &str = "config.ini";
+layout.rs: pub const DOWNLOADING_DIR: &str = "downloading";
+layout.rs: pub const PATCHING_DIR: &str = "patching";
+layout.rs: pub const REPAIRING_DIR: &str = "repairing";
+layout.rs: pub const STAGING_DIRS: [&str; 3] = [DOWNLOADING_DIR, PATCHING_DIR, REPAIRING_DIR];
+layout.rs: pub const SOPHON_STORED_DIR: &str = ".berry-sophon";
+layout.rs: pub const KURO_STORED_DIR: &str = ".berry-kuro";
+layout.rs: pub const DIRTY_SUFFIX: &str = ".dirty";
+layout.rs: pub const JOURNAL_PREFIX: &str = "journal-";
+layout.rs: pub const EXTRA_MARKER_PREFIX: &str = ".berry-extra-";
+layout.rs: pub const PRELOAD_DIR: &str = ".berry-preload";
+layout.rs: pub const PRELOAD_READY: &str = "READY";
+layout.rs: pub const PRELOAD_TARGET_VERSION: &str = "target-version";
+layout.rs: pub const PRELOAD_COMPLETE_VERSION: &str = "complete-version";
+layout.rs: pub const PRELOAD_LDIFF_DIR: &str = "ldiff";
+layout.rs: pub fn preload_root(game_dir: &Path) -> PathBuf
+layout.rs: pub fn preload_slot_dir(game_dir: &Path, slot: &str) -> PathBuf
+layout.rs: pub fn ldiff_cache_dir(game_dir: &Path) -> PathBuf
+layout.rs: pub fn safe_slot(slot: &str) -> String
+layout.rs: pub fn safe_relative(name: &str, what: &str) -> Result<PathBuf>
+ldiff.rs: pub use crate::preload::
+ldiff.rs: #[derive(Clone, PartialEq, Message)] pub struct DiffManifest
+ldiff.rs: [pub struct DiffManifest] pub files: Vec<DiffFileInfo>,
+ldiff.rs: [pub struct DiffManifest] pub files_delete: Vec<DeleteFile>,
+ldiff.rs: #[derive(Clone, PartialEq, Message)] pub struct DiffFileInfo
+ldiff.rs: [pub struct DiffFileInfo] pub filename: String,
+ldiff.rs: [pub struct DiffFileInfo] pub size: i32,
+ldiff.rs: [pub struct DiffFileInfo] pub hash: String,
+ldiff.rs: [pub struct DiffFileInfo] pub patches: Vec<Patch>,
+ldiff.rs: #[derive(Clone, PartialEq, Message)] pub struct Patch
+ldiff.rs: [pub struct Patch] pub key: String,
+ldiff.rs: [pub struct Patch] pub info: Option<PatchInfo>,
+ldiff.rs: #[derive(Clone, PartialEq, Message)] pub struct PatchInfo
+ldiff.rs: [pub struct PatchInfo] pub patch_id: String,
+ldiff.rs: [pub struct PatchInfo] pub tag: String,
+ldiff.rs: [pub struct PatchInfo] pub build_id: String,
+ldiff.rs: [pub struct PatchInfo] pub patch_size: i64,
+ldiff.rs: [pub struct PatchInfo] pub patch_name: String,
+ldiff.rs: [pub struct PatchInfo] pub patch_offset: i64,
+ldiff.rs: [pub struct PatchInfo] pub patch_length: i64,
+ldiff.rs: [pub struct PatchInfo] pub original_name: String,
+ldiff.rs: [pub struct PatchInfo] pub original_size: i64,
+ldiff.rs: [pub struct PatchInfo] pub original_hash: String,
+ldiff.rs: #[derive(Clone, PartialEq, Message)] pub struct DeleteFile
+ldiff.rs: [pub struct DeleteFile] pub key: String,
+ldiff.rs: [pub struct DeleteFile] pub info: Option<DeleteFiles>,
+ldiff.rs: #[derive(Clone, PartialEq, Message)] pub struct DeleteFiles
+ldiff.rs: [pub struct DeleteFiles] pub list: Vec<DeleteFileInfo>,
+ldiff.rs: #[derive(Clone, PartialEq, Message)] pub struct DeleteFileInfo
+ldiff.rs: [pub struct DeleteFileInfo] pub filename: String,
+ldiff.rs: [pub struct DeleteFileInfo] pub size: i64,
+ldiff.rs: [pub struct DeleteFileInfo] pub hash: String,
+ldiff.rs: pub fn decode_manifest(raw: &[u8]) -> Result<DiffManifest>
+ldiff.rs: pub fn apply_manifest(game_dir: &Path, patch_bundle: &Path, manifest: &DiffManifest, from_version: &str) -> Result<u64>
+ldiff.rs: pub fn apply_hdiff(source: &Path, patch: &Path, output: &Path) -> Result<()>
+ldiff.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)] pub struct LdiffDownloadOutcome
+ldiff.rs: [pub struct LdiffDownloadOutcome] pub patches_total: u64,
+ldiff.rs: [pub struct LdiffDownloadOutcome] pub patches_downloaded: u64,
+ldiff.rs: [pub struct LdiffDownloadOutcome] pub patches_reused: u64,
+ldiff.rs: [pub struct LdiffDownloadOutcome] pub bytes_downloaded: u64,
+ldiff.rs: [pub struct LdiffDownloadOutcome] pub bytes_reused: u64,
+ldiff.rs: pub async fn preload_manifest(http: &crate::http::Http, manifest_url: &str, patch_base_url: &str, game_dir: &Path, from_version: &str, ctx: &crate::progress::JobContext) -> Result<LdiffDownloadOutcome>
+ldiff.rs: pub fn apply_cached_manifest(game_dir: &Path, cache_dir: &Path, manifest: &DiffManifest, from_version: &str) -> Result<u64>
+ldiff.rs: pub fn apply_cached_manifest_with(game_dir: &Path, cache_dir: &Path, manifest: &DiffManifest, from_version: &str, ctx: &JobContext) -> Result<u64>
+ldiff.rs: pub fn is_cached_for_url(game_dir: &Path, manifest_url: &str, from_version: &str) -> bool
+ldiff.rs: pub fn apply_cached_manifest_for_url(game_dir: &Path, manifest_url: &str, from_version: &str) -> Result<u64>
+ldiff.rs: pub fn apply_cached_manifest_for_url_with(game_dir: &Path, manifest_url: &str, from_version: &str, ctx: &JobContext) -> Result<u64>
+lib.rs: pub mod archive;
+lib.rs: pub mod download;
+lib.rs: pub mod error;
+lib.rs: pub mod extras;
+lib.rs: pub mod fsutil;
+lib.rs: pub mod game;
+lib.rs: pub mod hash;
+lib.rs: pub mod http;
+lib.rs: pub mod kuro;
+lib.rs: pub mod layout;
+lib.rs: pub mod ldiff;
+lib.rs: pub mod preload;
+lib.rs: pub mod progress;
+lib.rs: pub mod sophon;
+lib.rs: pub mod state;
+lib.rs: pub mod validate;
+lib.rs: pub mod version;
+lib.rs: pub use error::{ErrorCategory, InstallError, Result};
+lib.rs: pub use game::GameState;
+lib.rs: pub use http::Http;
+lib.rs: pub use progress::{CancelToken, JobContext, PatchStep, Phase, Progress, Reporter};
+lib.rs: pub use state::InstallState;
+preload.rs: pub fn cached_preload_version(game_dir: &Path) -> Option<String>
+preload.rs: pub fn has_cached_preload(game_dir: &Path) -> bool
+preload.rs: pub fn mark_preload_complete(game_dir: &Path, version: &str) -> Result<()>
+preload.rs: pub fn begin_preload(game_dir: &Path, version: &str) -> Result<()>
+preload.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub enum PreloadStatus
+preload.rs: [pub enum PreloadStatus] NotStarted,
+preload.rs: [pub enum PreloadStatus] InProgress { target: String },
+preload.rs: [pub enum PreloadStatus] Ready { target: String },
+preload.rs: [pub enum PreloadStatus] Stale { target: String },
+preload.rs: pub fn preload_status(game_dir: &Path, installed_version: Option<&str>) -> PreloadStatus
+preload.rs: pub fn clear_preload_cache(game_dir: &Path) -> Result<()>
+progress.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum Phase
+progress.rs: [pub enum Phase] Resolving,
+progress.rs: [pub enum Phase] Downloading,
+progress.rs: [pub enum Phase] Verifying,
+progress.rs: [pub enum Phase] Extracting,
+progress.rs: [pub enum Phase] Patching,
+progress.rs: [pub enum Phase] Finalizing,
+progress.rs: [impl Phase] pub fn is_critical(self) -> bool
+progress.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct Progress
+progress.rs: [pub struct Progress] pub phase: Phase,
+progress.rs: [pub struct Progress] pub current: u64,
+progress.rs: [pub struct Progress] pub total: u64,
+progress.rs: [pub struct Progress] pub speed: u64,
+progress.rs: [impl Progress] pub fn new(phase: Phase, current: u64, total: u64) -> Self
+progress.rs: [impl Progress] pub fn fraction(&self) -> f64
+progress.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct PatchStep
+progress.rs: [pub struct PatchStep] pub index: u32,
+progress.rs: [pub struct PatchStep] pub total: u32,
+progress.rs: [pub struct PatchStep] pub bytes: u64,
+progress.rs: [pub struct PatchStep] pub done_bytes: u64,
+progress.rs: [pub struct PatchStep] pub total_bytes: u64,
+progress.rs: #[derive(Debug, Clone, Default)] pub struct CancelToken(..);
+progress.rs: [impl CancelToken] pub fn new() -> Self
+progress.rs: [impl CancelToken] pub fn from_flag(flag: Arc<AtomicBool>) -> Self
+progress.rs: [impl CancelToken] pub fn cancel(&self)
+progress.rs: [impl CancelToken] pub fn is_cancelled(&self) -> bool
+progress.rs: [impl CancelToken] pub async fn cancelled(&self)
+progress.rs: [impl CancelToken] pub async fn guard<F: std::future::Future>(&self, future: F) -> Result<F::Output>
+progress.rs: [impl CancelToken] pub fn check(&self) -> Result<()>
+progress.rs: #[derive(Clone, Default)] pub struct Reporter
+progress.rs: [impl Reporter] pub fn new(sink: impl Fn(Progress) + Send + Sync + 'static) -> Self
+progress.rs: [impl Reporter] pub fn with_patch_sink(mut self, sink: impl Fn(PatchStep) + Send + Sync + 'static) -> Self
+progress.rs: [impl Reporter] pub fn patch(&self, step: PatchStep)
+progress.rs: [impl Reporter] pub fn report(&self, progress: Progress)
+progress.rs: [impl Reporter] pub fn report_now(&self, progress: Progress)
+progress.rs: #[derive(Debug, Clone, Default)] pub struct JobContext
+progress.rs: [pub struct JobContext] pub cancel: CancelToken,
+progress.rs: [pub struct JobContext] pub reporter: Reporter,
+progress.rs: [impl JobContext] pub fn new() -> Self
+progress.rs: [impl JobContext] pub fn with_cancel(mut self, cancel: CancelToken) -> Self
+progress.rs: [impl JobContext] pub fn with_progress(mut self, sink: impl Fn(Progress) + Send + Sync + 'static) -> Self
+progress.rs: [impl JobContext] pub fn with_patch_progress(mut self, sink: impl Fn(PatchStep) + Send + Sync + 'static) -> Self
+sophon/engine.rs: pub const WORK_DIR: &str = layout::DOWNLOADING_DIR;
+sophon/engine.rs: pub const PRELOAD_DIR: &str = layout::PRELOAD_DIR;
+sophon/engine.rs: #[derive(Debug, Clone)] pub struct SophonJob
+sophon/engine.rs: [pub struct SophonJob] pub slot: String,
+sophon/engine.rs: [pub struct SophonJob] pub manifest_url: String,
+sophon/engine.rs: [pub struct SophonJob] pub chunk_base: String,
+sophon/engine.rs: [impl SophonJob] pub fn new(slot: impl Into<String>, manifest_url: impl Into<String>, chunk_base: impl Into<String>) -> Self
+sophon/engine.rs: [impl SophonJob] pub fn validate(&self) -> Result<()>
+sophon/engine.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)] pub struct Outcome
+sophon/engine.rs: [pub struct Outcome] pub files: u64,
+sophon/engine.rs: [pub struct Outcome] pub files_trusted: u64,
+sophon/engine.rs: [pub struct Outcome] pub chunks: u64,
+sophon/engine.rs: [pub struct Outcome] pub chunks_reused: u64,
+sophon/engine.rs: [pub struct Outcome] pub chunks_missing: u64,
+sophon/engine.rs: [pub struct Outcome] pub chunks_from_cache: u64,
+sophon/engine.rs: [pub struct Outcome] pub chunks_fetched: u64,
+sophon/engine.rs: [pub struct Outcome] pub bytes_total: u64,
+sophon/engine.rs: [pub struct Outcome] pub bytes_missing: u64,
+sophon/engine.rs: [pub struct Outcome] pub bytes_fetched: u64,
+sophon/engine.rs: [pub struct Outcome] pub files_pruned: u64,
+sophon/engine.rs: #[derive(Debug, Clone)] pub struct SophonInstaller
+sophon/engine.rs: [impl SophonInstaller] pub fn new(http: Http) -> Self
+sophon/engine.rs: [impl SophonInstaller] pub async fn install(&self, game_dir: &Path, job: &SophonJob, ctx: &JobContext) -> Result<Outcome>
+sophon/engine.rs: [impl SophonInstaller] pub async fn repair(&self, game_dir: &Path, job: &SophonJob, ctx: &JobContext) -> Result<Outcome>
+sophon/engine.rs: [impl SophonInstaller] pub async fn preload(&self, game_dir: &Path, job: &SophonJob, ctx: &JobContext) -> Result<Outcome>
+sophon/engine.rs: [impl SophonInstaller] pub async fn plan(&self, game_dir: &Path, job: &SophonJob, ctx: &JobContext) -> Result<Outcome>
+sophon/engine.rs: [impl SophonInstaller] pub fn preload_ready(game_dir: &Path, slot: &str) -> Option<String>
+sophon/manifest.rs: pub const STORED_DIR: &str = layout::SOPHON_STORED_DIR;
+sophon/manifest.rs: #[derive(Debug, Clone)] pub struct Chunk
+sophon/manifest.rs: [pub struct Chunk] pub name: String,
+sophon/manifest.rs: [pub struct Chunk] pub offset: u64,
+sophon/manifest.rs: [pub struct Chunk] pub len: u64,
+sophon/manifest.rs: [pub struct Chunk] pub compressed_len: u64,
+sophon/manifest.rs: [pub struct Chunk] pub compressed_md5: String,
+sophon/manifest.rs: [pub struct Chunk] pub md5: String,
+sophon/manifest.rs: #[derive(Debug, Clone)] pub struct FileEntry
+sophon/manifest.rs: [pub struct FileEntry] pub name: String,
+sophon/manifest.rs: [pub struct FileEntry] pub path: PathBuf,
+sophon/manifest.rs: [pub struct FileEntry] pub size: u64,
+sophon/manifest.rs: [pub struct FileEntry] pub md5: String,
+sophon/manifest.rs: [pub struct FileEntry] pub chunks: Vec<Chunk>,
+sophon/manifest.rs: [pub struct FileEntry] pub covered: bool,
+sophon/manifest.rs: [impl FileEntry] pub fn compressed_size(&self) -> u64
+sophon/manifest.rs: [impl FileEntry] pub fn same_content(&self, other: &FileEntry) -> bool
+sophon/manifest.rs: #[derive(Debug, Clone)] pub struct Manifest
+sophon/manifest.rs: [pub struct Manifest] pub id: String,
+sophon/manifest.rs: [pub struct Manifest] pub files: Vec<FileEntry>,
+sophon/manifest.rs: [pub struct Manifest] pub directories: Vec<PathBuf>,
+sophon/manifest.rs: [impl Manifest] pub fn compressed_total(&self) -> u64
+sophon/manifest.rs: [impl Manifest] pub fn install_total(&self) -> u64
+sophon/manifest.rs: [impl Manifest] pub fn by_name(&self) -> HashMap<&str, &FileEntry>
+sophon/manifest.rs: [impl Manifest] pub fn from_raw(id: impl Into<String>, raw: Vec<u8>) -> Result<Self>
+sophon/manifest.rs: [impl Manifest] pub fn store(&self, game_dir: &Path, slot: &str) -> Result<()>
+sophon/manifest.rs: [impl Manifest] pub fn load_stored(game_dir: &Path, slot: &str) -> Option<Self>
+sophon/manifest.rs: pub async fn fetch(http: &Http, url: &str, ctx: &JobContext) -> Result<Manifest>
+sophon/mod.rs: pub mod engine;
+sophon/mod.rs: pub mod manifest;
+sophon/mod.rs: pub use engine::{Outcome, SophonInstaller, SophonJob};
+sophon/mod.rs: pub use manifest::Manifest;
+sophon/mod.rs: pub use proto::{FileChunk, ManifestFile, SophonManifest};
+state.rs: #[derive(Debug, Clone, PartialEq, Eq)] pub enum InstallState
+state.rs: [pub enum InstallState] NotInstalled,
+state.rs: [pub enum InstallState] Incomplete,
+state.rs: [pub enum InstallState] Ready { version: Option<String> },
+state.rs: [impl InstallState] pub fn is_ready(&self) -> bool
+state.rs: [impl InstallState] pub fn version(&self) -> Option<&str>
+state.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)] pub struct Marker
+state.rs: [pub struct Marker] pub version: Option<String>,
+state.rs: [pub struct Marker] pub installed_at: Option<u64>,
+state.rs: [impl Marker] pub fn now(version: Option<String>) -> Self
+state.rs: [impl Marker] pub fn parse(text: &str) -> Self
+state.rs: [impl Marker] pub fn render(&self) -> String
+state.rs: [impl Marker] pub fn read(path: &Path) -> Option<Self>
+state.rs: [impl Marker] pub fn write(&self, path: &Path) -> Result<()>
+state.rs: pub fn state_of(dir: &Path, marker_name: &str) -> InstallState
+state.rs: pub fn clear_marker(dir: &Path, marker_name: &str) -> Result<()>
+validate.rs: pub fn slot(slot: &str) -> Result<()>
+validate.rs: pub fn http_url(field: &str, value: &str) -> Result<()>
+version.rs: pub fn compare_versions(a: &str, b: &str) -> Ordering
