@@ -125,7 +125,7 @@ What `ichigo-patcher` changes for Ichigo, compared with the old `hdiffpatch-rs` 
 
 The `ldiff` module downloads the selected `DiffManifest`, requests each version-specific patch
 range from `<file_path>/<patch_id>` with HTTP Range, and persists the ranges under
-`.berry-preload/ldiff`. Pre-download never modifies live game files. During a live update, Ichigo
+`.ichigo-preload/ldiff`. Pre-download never modifies live game files. During a live update, Ichigo
 reuses those cached ranges (or downloads any missing ones), applies them through `ichigo-patcher`,
 verifies original and resulting MD5/size, and atomically replaces each game file. Manifest-declared
 deletions are delayed until all selected patches have succeeded. `ldiff::is_cached_for_url` tells,

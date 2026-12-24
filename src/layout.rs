@@ -1,12 +1,10 @@
 //! The on-disk contract of Ichigo's installers: every file and directory name the crate reads or
 //! writes inside a game directory, and the two path-safety rules that decide what may be written.
 //!
-//! Before this module existed the same literals (`"downloading"`, `".berry-preload"`,
+//! Before this module existed the same literals (`"downloading"`, `".ichigo-preload"`,
 //! `"target-version"`...) were repeated in four modules and could drift apart silently. They now
 //! live here, once; the modules that own a name (`game`, `sophon`, `kuro`) re-export it
 //! under the path they always had, so no caller changes.
-//!
-//! The `.berry-` prefix is part of that format and is kept on purpose.
 //!
 //! **Changing a value here changes what existing installs look like on disk.** Treat it as a
 //! format migration: old launchers will not recognise the new name, and the state machine in
@@ -23,9 +21,9 @@ use crate::error::{InstallError, Result};
 // ---- game directory root ---------------------------------------------------------------------
 
 /// An install, update or repair is running (or died). Written first, removed last.
-pub const INSTALLING_MARKER: &str = ".berry-installing";
+pub const INSTALLING_MARKER: &str = ".ichigo-installing";
 /// Version of the files on disk. Written last; wins over [`CONFIG_INI`].
-pub const VERSION_FILE: &str = ".berry-version";
+pub const VERSION_FILE: &str = ".ichigo-version";
 /// Written by the game / other launchers; read only as a version fallback (`game_version=`).
 pub const CONFIG_INI: &str = "config.ini";
 
@@ -41,20 +39,20 @@ pub const STAGING_DIRS: [&str; 3] = [DOWNLOADING_DIR, PATCHING_DIR, REPAIRING_DI
 // ---- stored manifests, markers and journals ---------------------------------------------------
 
 /// Copy of the last successful Sophon manifest, one `<slot>.manifest.zst` per slot.
-pub const SOPHON_STORED_DIR: &str = ".berry-sophon";
+pub const SOPHON_STORED_DIR: &str = ".ichigo-sophon";
 /// Copy of the last successful Kuro index (`index.json`).
-pub const KURO_STORED_DIR: &str = ".berry-kuro";
+pub const KURO_STORED_DIR: &str = ".ichigo-kuro";
 /// `<slot><DIRTY_SUFFIX>` next to a stored manifest: files are being overwritten in place.
 pub const DIRTY_SUFFIX: &str = ".dirty";
 /// `<DOWNLOADING_DIR>/<JOURNAL_PREFIX><slot>`: files verified in the current run.
 pub const JOURNAL_PREFIX: &str = "journal-";
 /// `<extras dir>/<EXTRA_MARKER_PREFIX><id>`: an extra package is installed.
-pub const EXTRA_MARKER_PREFIX: &str = ".berry-extra-";
+pub const EXTRA_MARKER_PREFIX: &str = ".ichigo-extra-";
 
 // ---- pre-download cache -------------------------------------------------------------------------
 
 /// Root of everything a pre-download stores; deleting it is always safe.
-pub const PRELOAD_DIR: &str = ".berry-preload";
+pub const PRELOAD_DIR: &str = ".ichigo-preload";
 /// `<PRELOAD_DIR>/<slot>/READY`: the Sophon pre-download of that slot is complete.
 pub const PRELOAD_READY: &str = "READY";
 /// `<PRELOAD_DIR>/target-version`: version a pre-download was started for.
@@ -64,17 +62,17 @@ pub const PRELOAD_COMPLETE_VERSION: &str = "complete-version";
 /// `<PRELOAD_DIR>/ldiff`: cached LDiff manifests and patch ranges.
 pub const PRELOAD_LDIFF_DIR: &str = "ldiff";
 
-/// `<game>/.berry-preload`.
+/// `<game>/.ichigo-preload`.
 pub fn preload_root(game_dir: &Path) -> PathBuf {
     game_dir.join(PRELOAD_DIR)
 }
 
-/// `<game>/.berry-preload/<safe slot>`: Sophon's cached chunks for one slot.
+/// `<game>/.ichigo-preload/<safe slot>`: Sophon's cached chunks for one slot.
 pub fn preload_slot_dir(game_dir: &Path, slot: &str) -> PathBuf {
     preload_root(game_dir).join(safe_slot(slot))
 }
 
-/// `<game>/.berry-preload/ldiff`.
+/// `<game>/.ichigo-preload/ldiff`.
 pub fn ldiff_cache_dir(game_dir: &Path) -> PathBuf {
     preload_root(game_dir).join(PRELOAD_LDIFF_DIR)
 }
@@ -127,16 +125,16 @@ mod tests {
     #[test]
     fn names_are_stable() {
         // These strings are a file format shared with every released Ichigo.
-        assert_eq!(INSTALLING_MARKER, ".berry-installing");
-        assert_eq!(VERSION_FILE, ".berry-version");
+        assert_eq!(INSTALLING_MARKER, ".ichigo-installing");
+        assert_eq!(VERSION_FILE, ".ichigo-version");
         assert_eq!(CONFIG_INI, "config.ini");
         assert_eq!(STAGING_DIRS, ["downloading", "patching", "repairing"]);
-        assert_eq!(SOPHON_STORED_DIR, ".berry-sophon");
-        assert_eq!(KURO_STORED_DIR, ".berry-kuro");
+        assert_eq!(SOPHON_STORED_DIR, ".ichigo-sophon");
+        assert_eq!(KURO_STORED_DIR, ".ichigo-kuro");
         assert_eq!(DIRTY_SUFFIX, ".dirty");
         assert_eq!(JOURNAL_PREFIX, "journal-");
-        assert_eq!(EXTRA_MARKER_PREFIX, ".berry-extra-");
-        assert_eq!(PRELOAD_DIR, ".berry-preload");
+        assert_eq!(EXTRA_MARKER_PREFIX, ".ichigo-extra-");
+        assert_eq!(PRELOAD_DIR, ".ichigo-preload");
         assert_eq!(PRELOAD_READY, "READY");
         assert_eq!(PRELOAD_TARGET_VERSION, "target-version");
         assert_eq!(PRELOAD_COMPLETE_VERSION, "complete-version");
@@ -146,12 +144,12 @@ mod tests {
     #[test]
     fn derived_paths_nest_under_the_preload_root() {
         let game = Path::new("/g");
-        assert_eq!(preload_root(game), Path::new("/g/.berry-preload"));
+        assert_eq!(preload_root(game), Path::new("/g/.ichigo-preload"));
         assert_eq!(
             preload_slot_dir(game, "en us"),
-            Path::new("/g/.berry-preload/en_us")
+            Path::new("/g/.ichigo-preload/en_us")
         );
-        assert_eq!(ldiff_cache_dir(game), Path::new("/g/.berry-preload/ldiff"));
+        assert_eq!(ldiff_cache_dir(game), Path::new("/g/.ichigo-preload/ldiff"));
     }
 
     #[test]

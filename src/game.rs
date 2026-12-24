@@ -5,9 +5,9 @@
 //!
 //! | file / directory | meaning |
 //! | --- | --- |
-//! | `.berry-installing` | an install, update or repair is running (or died): written first, removed last |
+//! | `.ichigo-installing` | an install, update or repair is running (or died): written first, removed last |
 //! | `downloading/`, `patching/`, `repairing/` | staging areas of the backends; present means unfinished work |
-//! | `.berry-version` | version of the files on disk, written after everything else |
+//! | `.ichigo-version` | version of the files on disk, written after everything else |
 //! | `config.ini` (`game_version=`) | version fallback for installs made by other launchers |
 //!
 //! Whether the game's executable exists is game-specific (catalogue), so the caller passes it in.
@@ -78,7 +78,7 @@ pub fn unfinished_work(dir: &Path) -> Option<Unfinished> {
 
 /// What an unfinished game directory was doing when it stopped. [`GameState::Incomplete`] cannot
 /// say: the executable is no evidence (the engines create every file at its final size on the
-/// first pass), but `.berry-version` is written last, so its presence proves the game *had* been
+/// first pass), but `.ichigo-version` is written last, so its presence proves the game *had* been
 /// fully installed once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InterruptedKind {
@@ -126,7 +126,7 @@ pub fn inspect(dir: &Path, has_executable: bool) -> GameState {
     }
 }
 
-/// Version recorded by Ichigo (`.berry-version`), or by another launcher (`config.ini`).
+/// Version recorded by Ichigo (`.ichigo-version`), or by another launcher (`config.ini`).
 pub fn installed_version(dir: &Path) -> Option<String> {
     let recorded = fs::read_to_string(dir.join(VERSION_FILE))
         .ok()

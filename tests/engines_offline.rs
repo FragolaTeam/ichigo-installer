@@ -149,7 +149,7 @@ async fn kuro_second_run_is_free_and_a_pending_update_to_another_release_hashes_
     assert_eq!(first.files_fetched, 2);
     assert_eq!(fs::read(game.join("a.bin")).unwrap(), a);
     assert_eq!(fs::read(game.join("sub/b.bin")).unwrap(), b);
-    assert!(!game.join(".berry-kuro/index.dirty").exists());
+    assert!(!game.join(".ichigo-kuro/index.dirty").exists());
     assert_eq!(cdn.hits_under("/files/"), 2);
 
     // Nothing changed: the stored index is trusted and nothing is requested.
@@ -162,14 +162,14 @@ async fn kuro_second_run_is_free_and_a_pending_update_to_another_release_hashes_
 
     // An update to some other release died half way: the stored index no longer describes the
     // disk, so this run must look at the bytes (and, finding them right, still download nothing).
-    fs::write(game.join(".berry-kuro/index.dirty"), "another-release").unwrap();
+    fs::write(game.join(".ichigo-kuro/index.dirty"), "another-release").unwrap();
     let third = installer
         .install(&game, &job, &JobContext::new())
         .await
         .unwrap();
     assert_eq!((third.files_trusted, third.files_fetched), (0, 0));
     assert_eq!(cdn.hits_under("/files/"), 2);
-    assert!(!game.join(".berry-kuro/index.dirty").exists());
+    assert!(!game.join(".ichigo-kuro/index.dirty").exists());
 }
 
 // ----------------------------------------------------------------------------------- Sophon
@@ -244,7 +244,7 @@ async fn sophon_second_run_is_free_and_a_pending_update_to_another_release_hashe
     assert_eq!(first.chunks_fetched, 2);
     let expected: Vec<u8> = [part_one.clone(), part_two.clone()].concat();
     assert_eq!(fs::read(game.join("data/pak.bin")).unwrap(), expected);
-    assert!(!game.join(".berry-sophon/game.dirty").exists());
+    assert!(!game.join(".ichigo-sophon/game.dirty").exists());
     assert!(
         !game.join("downloading").exists(),
         "work folder must be gone"
@@ -258,7 +258,7 @@ async fn sophon_second_run_is_free_and_a_pending_update_to_another_release_hashe
     assert_eq!((second.files_trusted, second.chunks_fetched), (1, 0));
     assert_eq!(cdn.hits_under("/chunks/"), 2);
 
-    fs::write(game.join(".berry-sophon/game.dirty"), "another-release").unwrap();
+    fs::write(game.join(".ichigo-sophon/game.dirty"), "another-release").unwrap();
     let third = installer
         .install(&game, &job, &JobContext::new())
         .await
@@ -266,7 +266,7 @@ async fn sophon_second_run_is_free_and_a_pending_update_to_another_release_hashe
     assert_eq!(third.files_trusted, 0);
     assert_eq!((third.chunks_reused, third.chunks_fetched), (2, 0));
     assert_eq!(cdn.hits_under("/chunks/"), 2);
-    assert!(!game.join(".berry-sophon/game.dirty").exists());
+    assert!(!game.join(".ichigo-sophon/game.dirty").exists());
 }
 
 #[tokio::test]

@@ -18,18 +18,18 @@ delete it.
 
 | Path (relative to game dir) | Meaning | Owner |
 | --- | --- | --- |
-| `.berry-installing` | an install / update / repair is running or died | `game::begin_install` / `finish_install` (caller) |
+| `.ichigo-installing` | an install / update / repair is running or died | `game::begin_install` / `finish_install` (caller) |
 | `downloading/`, `patching/`, `repairing/` | unfinished work; presence = game is `Incomplete` | engines; `game::clear_staging` |
-| `.berry-version` | version of the files on disk, written last | `game::write_version` |
-| `.berry-sophon/<slot>.manifest.zst` | manifest of what the last *successful* Sophon run left | `sophon::engine::finish` |
-| `.berry-kuro/index.json` | same for Kuro | `kuro::finish` |
+| `.ichigo-version` | version of the files on disk, written last | `game::write_version` |
+| `.ichigo-sophon/<slot>.manifest.zst` | manifest of what the last *successful* Sophon run left | `sophon::engine::finish` |
+| `.ichigo-kuro/index.json` | same for Kuro | `kuro::finish` |
 | `downloading/journal-<slot>` | files verified in the current (maybe interrupted) run; header = `<action>:<manifest id>` | `journal.rs` |
-| `.berry-sophon/<slot>.dirty`, `.berry-kuro/index.dirty` | an install/repair is overwriting files in place; content = the release it heads to (`*` = several); while present the stored manifest is a shortcut only for that same release | `dirty.rs` |
+| `.ichigo-sophon/<slot>.dirty`, `.ichigo-kuro/index.dirty` | an install/repair is overwriting files in place; content = the release it heads to (`*` = several); while present the stored manifest is a shortcut only for that same release | `dirty.rs` |
 | `<file>.part`, `<file>.segs` | resumable transfer, segment ledger | `download`, `kuro::segments` |
-| `.berry-preload/<slot>/READY` | Sophon pre-download of one slot is complete (content = manifest id) | `sophon::engine` |
-| `.berry-preload/target-version`, `complete-version` | game-level pre-download life cycle | `preload::begin_preload` / `mark_preload_complete` / `clear_preload_cache` (re-exported by `ldiff`) |
-| `.berry-preload/ldiff/manifest-<md5(url)>.pb`, `<id>-<off>-<len>.hdiff` | cached LDiff manifest and patch ranges | `ldiff` |
-| `<extras>/.berry-extra-<id>` | extra package installed (content = release tag) | `extras` |
+| `.ichigo-preload/<slot>/READY` | Sophon pre-download of one slot is complete (content = manifest id) | `sophon::engine` |
+| `.ichigo-preload/target-version`, `complete-version` | game-level pre-download life cycle | `preload::begin_preload` / `mark_preload_complete` / `clear_preload_cache` (re-exported by `ldiff`) |
+| `.ichigo-preload/ldiff/manifest-<md5(url)>.pb`, `<id>-<off>-<len>.hdiff` | cached LDiff manifest and patch ranges | `ldiff` |
+| `<extras>/.ichigo-extra-<id>` | extra package installed (content = release tag) | `extras` |
 
 Rule that holds everywhere (INSTALLER.md rule 1): **the "ready" marker is written last and removed
 first**.
@@ -49,7 +49,7 @@ first**.
 * Invariant: `Ready` ⇒ no marker and no staging dir. `Incomplete` always wins over the executable.
 * `Incomplete` covers two situations — a *fresh, partial install* and an *interrupted update of a
   game that used to work* — and the executable cannot tell them apart (the engines create every
-  file at full size on the first pass). `game::interrupted_kind(dir)` does, from `.berry-version`
+  file at full size on the first pass). `game::interrupted_kind(dir)` does, from `.ichigo-version`
   (written last, so its presence proves a finished install once): `FreshInstall` / `UpdateOrRepair`. (P8)
 * Tests: `tests/game_and_progress.rs` (first four tests).
 
@@ -179,7 +179,7 @@ Latches and ledgers:
   at once.
 * The `fetching` counter drives the phase here too, but hashing is counted separately, so Kuro never
   had the Sophon flicker.
-* Same `dirty` protocol as Sophon (`.berry-kuro/index.dirty`) and the same `FailureLedger`.
+* Same `dirty` protocol as Sophon (`.ichigo-kuro/index.dirty`) and the same `FailureLedger`.
 * Tests: `tests/engines_offline.rs::kuro_*`.
 
 ## 8. Pre-download life cycle — four markers, one machine
@@ -193,7 +193,7 @@ Latches and ledgers:
 
 Encoded in: `target-version`, `complete-version`, the per-slot `READY`, and the presence of cached chunks
 and `.hdiff` ranges. **Sophon `finish` removes only its slot's cache** and tries to remove
-`.berry-preload/` (which fails silently while the two game-level markers are there), so
+`.ichigo-preload/` (which fails silently while the two game-level markers are there), so
 `has_cached_preload` stays true after an update until the *caller* calls `clear_preload_cache`. That
 call is an unwritten contract between this crate and the launcher.
 

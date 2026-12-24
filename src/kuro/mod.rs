@@ -9,7 +9,7 @@
 //! * files are downloaded into `downloading/<dest>` (resumable `.part` + MD5 check, see
 //!   [`crate::download`]) and moved into place only once complete, so a file in the game folder is
 //!   never half written and an interrupted update leaves the old, working file alone;
-//! * `.berry-kuro/index.json` records what the last successful run installed: unchanged files are
+//! * `.ichigo-kuro/index.json` records what the last successful run installed: unchanged files are
 //!   accepted without hashing (size must still match), and only files listed there can ever be
 //!   pruned, so saves and settings that no index mentions are never touched;
 //! * `downloading/journal-kuro` remembers files verified during an interrupted run, so resuming a
@@ -46,7 +46,7 @@ use crate::progress::{AbortOnDrop, CancelToken, JobContext, Phase, Progress, Spe
 
 pub const STORED_DIR: &str = layout::KURO_STORED_DIR;
 const STORED_INDEX: &str = "index.json";
-/// Name of this engine's "dirty" marker (`.berry-kuro/index.dirty`), see [`crate::dirty`].
+/// Name of this engine's "dirty" marker (`.ichigo-kuro/index.dirty`), see [`crate::dirty`].
 const STORED_SLOT: &str = "index";
 const WORK_DIR: &str = layout::DOWNLOADING_DIR;
 const JOURNAL_SLOT: &str = "kuro";

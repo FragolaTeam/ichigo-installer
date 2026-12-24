@@ -5,7 +5,7 @@ decided, the alternative that was rejected, and why. Do not rewrite old entries;
 
 ## D1. On-disk names live in one module (`layout`), old paths are re-exports
 Rejected: leave constants in the module that "owns" them. Four modules repeated `"downloading"` and
-`".berry-preload"` and could drift silently. `check-contracts.py` now forbids the literals elsewhere.
+`".ichigo-preload"` and could drift silently. `check-contracts.py` now forbids the literals elsewhere.
 
 ## D2. The pre-download life cycle is its own module (`preload`), not part of `ldiff`
 It is shared by Sophon and LDiff; `ldiff` used to import the Sophon engine for one constant.

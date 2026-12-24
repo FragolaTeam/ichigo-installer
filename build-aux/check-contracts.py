@@ -24,9 +24,9 @@ FORBIDDEN_SIBLINGS = {
     "extras": {"sophon", "kuro", "ldiff"},
 }
 # Literals that are part of the on-disk format: only layout.rs may spell them.
-DISK_LITERALS = ['".berry-installing"', '".berry-version"', '"config.ini"', '"downloading"', '"patching"',
-                 '"repairing"', '".berry-sophon"', '".berry-kuro"', '".dirty"', '"journal-"',
-                 '".berry-extra-"', '".berry-preload"', '"READY"', '"target-version"',
+DISK_LITERALS = ['".ichigo-installing"', '".ichigo-version"', '"config.ini"', '"downloading"', '"patching"',
+                 '"repairing"', '".ichigo-sophon"', '".ichigo-kuro"', '".dirty"', '"journal-"',
+                 '".ichigo-extra-"', '".ichigo-preload"', '"READY"', '"target-version"',
                  '"complete-version"']
 
 
@@ -517,7 +517,7 @@ def self_test():
     mutations = {
         "check_orphans": create("src/orphan.rs", "//! x\n"),
         "check_layers": prepend("src/version.rs", "use crate::sophon::engine::WORK_DIR;"),
-        "check_disk_literals": prepend("src/version.rs", 'const X: &str = ".berry-version";'),
+        "check_disk_literals": prepend("src/version.rs", 'const X: &str = ".ichigo-version";'),
         "check_unwrap": prepend("src/version.rs", "fn f() { Some(1).unwrap(); }"),
         "check_module_docs": create("src/nodoc.rs", "fn f() {}\n"),
         "check_ambient_state": prepend("src/version.rs", "static HIDDEN: u8 = 0;"),

@@ -150,19 +150,19 @@ kuro/mod.rs: [impl KuroInstaller] pub fn new(http: Http) -> Self
 kuro/mod.rs: [impl KuroInstaller] pub async fn install(&self, game_dir: &Path, job: &KuroJob, ctx: &JobContext) -> Result<Outcome>
 kuro/mod.rs: [impl KuroInstaller] pub async fn repair(&self, game_dir: &Path, job: &KuroJob, ctx: &JobContext) -> Result<Outcome>
 kuro/mod.rs: [impl KuroInstaller] pub async fn plan(&self, game_dir: &Path, job: &KuroJob, ctx: &JobContext) -> Result<Outcome>
-layout.rs: pub const INSTALLING_MARKER: &str = ".berry-installing";
-layout.rs: pub const VERSION_FILE: &str = ".berry-version";
+layout.rs: pub const INSTALLING_MARKER: &str = ".ichigo-installing";
+layout.rs: pub const VERSION_FILE: &str = ".ichigo-version";
 layout.rs: pub const CONFIG_INI: &str = "config.ini";
 layout.rs: pub const DOWNLOADING_DIR: &str = "downloading";
 layout.rs: pub const PATCHING_DIR: &str = "patching";
 layout.rs: pub const REPAIRING_DIR: &str = "repairing";
 layout.rs: pub const STAGING_DIRS: [&str; 3] = [DOWNLOADING_DIR, PATCHING_DIR, REPAIRING_DIR];
-layout.rs: pub const SOPHON_STORED_DIR: &str = ".berry-sophon";
-layout.rs: pub const KURO_STORED_DIR: &str = ".berry-kuro";
+layout.rs: pub const SOPHON_STORED_DIR: &str = ".ichigo-sophon";
+layout.rs: pub const KURO_STORED_DIR: &str = ".ichigo-kuro";
 layout.rs: pub const DIRTY_SUFFIX: &str = ".dirty";
 layout.rs: pub const JOURNAL_PREFIX: &str = "journal-";
-layout.rs: pub const EXTRA_MARKER_PREFIX: &str = ".berry-extra-";
-layout.rs: pub const PRELOAD_DIR: &str = ".berry-preload";
+layout.rs: pub const EXTRA_MARKER_PREFIX: &str = ".ichigo-extra-";
+layout.rs: pub const PRELOAD_DIR: &str = ".ichigo-preload";
 layout.rs: pub const PRELOAD_READY: &str = "READY";
 layout.rs: pub const PRELOAD_TARGET_VERSION: &str = "target-version";
 layout.rs: pub const PRELOAD_COMPLETE_VERSION: &str = "complete-version";

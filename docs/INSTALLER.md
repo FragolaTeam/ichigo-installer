@@ -54,7 +54,7 @@ Rules the toolbox enforces for every manager and backend:
 ## Phase 1 (this delivery): toolbox + Steam runtimes
 
 * `SteamRuntimeManager` (`steamrt`): `state`, `latest_version`, `check_update`, `ensure`, `update`,
-  `reinstall`. Same on-disk layout and `.berry-ready` marker as before, so existing installs are
+  `reinstall`. Same on-disk layout and `.ichigo-ready` marker as before, so existing installs are
   recognised (version read from `VERSIONS.txt`) and nothing is re-downloaded.
 * `ichigo-runners::steamrt` keeps its public API and now calls the manager; `ensure_with(runtime,
   &JobContext)` is new and gives the UI progress + cancel for the runtime download.
@@ -64,7 +64,7 @@ Rules the toolbox enforces for every manager and backend:
 
 ### Phase 2 -- extras and game state (done)
 * `extras::ExtrasManager` replaces fischl-rs' `Extras` (ichigo-unlock from the latest GitHub release of `FragolaTeam/ichigo-unlock` via `ensure_github`). The Twintail
-  manifest client was removed (no consumers). Behaviour: a marker per package (`.berry-extra-<id>`) so the startup prefetch
+  manifest client was removed (no consumers). Behaviour: a marker per package (`.ichigo-extra-<id>`) so the startup prefetch
   costs one small request instead of a download; an installed package keeps working when
   GitHub is down; archives are unpacked with `archive` and merged into the (shared)
   destination without touching other files; release asset names cannot escape the destination.
@@ -73,7 +73,7 @@ Rules the toolbox enforces for every manager and backend:
   a wrong guess must not break the FPS unlocker. Flip it once confirmed.
 * `game::{GameState, inspect, ...}` is the single definition of a game directory's state:
   `NotInstalled | Incomplete(Unfinished) | Ready{version}`, plus the install marker
-  (`.berry-installing`), staging directories and version file helpers that used to live in
+  (`.ichigo-installing`), staging directories and version file helpers that used to live in
   `ichigo-downloads::metadata`. `ichigo-downloads` keeps its public API (`is_fully_downloaded`,
   `has_incomplete_download`, `installed_version`) as thin wrappers and gains `game_state()`.
   Behaviour is unchanged: ready = executable present and no pending work; resumable = marker or
@@ -87,9 +87,9 @@ Rules the toolbox enforces for every manager and backend:
   chunk plan -> bounded parallel download (24 chunks, 4 files in flight) -> chunks written in
   place -> MD5 per chunk and per file. Install, update, resume and repair are one algorithm:
   hash every file region against the manifest, keep what matches, fetch only what differs.
-* `preload` stores chunks in `.berry-preload/<slot>/` without touching the game; the next
+* `preload` stores chunks in `.ichigo-preload/<slot>/` without touching the game; the next
   install/update consumes them. `plan` is a read-only report (`sophon-plan` binary).
-* Shortcuts (never for repair): the stored manifest `.berry-sophon/<slot>.manifest.zst` and the
+* Shortcuts (never for repair): the stored manifest `.ichigo-sophon/<slot>.manifest.zst` and the
   download journal let unchanged files skip hashing. Only files the previous manifest listed are
   ever pruned.
 * Failures are errors (`ChunksFailed`), never "completed"; no HEAD per chunk; one shared `Http`;
@@ -125,7 +125,7 @@ Rules the toolbox enforces for every manager and backend:
   and take far longer). While nothing is downloading, the ticker reports `Verifying` with
   bytes hashed / bytes to hash and the hashing rate, instead of a bar frozen at 100 % and 0 B/s.
   A file task that panics is recorded as a failure, so a run can never finish with a file missing.
-* `.berry-kuro/index.json` = what the last successful run installed (trust shortcut and the only
+* `.ichigo-kuro/index.json` = what the last successful run installed (trust shortcut and the only
   source of prune candidates); `downloading/journal-kuro` remembers verified files across a pause.
 * A failed file is an error (`Incomplete`), never a finished install.
 * `kuro-plan <game_dir> <index_url> <base_url>` measures the real saving without writing anything.

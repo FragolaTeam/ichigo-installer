@@ -34,7 +34,7 @@ all 19 rules, `--only <rule>` runs one.
 
 ## Invariants (each has a test or a rule; breaking one corrupts installs)
 
-1. **Ready marker last, removed first.** Version file, `READY`, `complete-version`, `.berry-ready`.
+1. **Ready marker last, removed first.** Version file, `READY`, `complete-version`, `.ichigo-ready`.
 2. **Stage, then rename.** Files appear in the game dir complete or not at all (`.part` → rename).
 3. **A stored manifest is a shortcut, never truth** while its `*.dirty` marker says an update is pending.
 4. **On-disk names are spelled once**, in `layout.rs`. Changing a value is a format migration.

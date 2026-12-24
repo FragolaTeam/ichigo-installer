@@ -3,7 +3,7 @@
 //!
 //! It is shared by both ways of pre-downloading (Sophon chunks and LDiff patches), so it lives
 //! apart from [`crate::ldiff`] (which re-exports everything here under its historical paths) and
-//! from the Sophon engine. All state is two small files in `.berry-preload/` (see
+//! from the Sophon engine. All state is two small files in `.ichigo-preload/` (see
 //! [`crate::layout`]):
 //!
 //! ```text
@@ -78,7 +78,7 @@ pub fn begin_preload(game_dir: &Path, version: &str) -> Result<()> {
     Ok(())
 }
 
-/// Where a game's pre-download stands, derived from the markers in `.berry-preload` so callers
+/// Where a game's pre-download stands, derived from the markers in `.ichigo-preload` so callers
 /// do not have to reason about `target-version`, `complete-version` and the cached files
 /// themselves.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -385,7 +385,7 @@ pub struct LdiffDownloadOutcome {
 /// payload is retrieved with HTTP Range (`patch_offset..patch_offset + patch_length`).
 ///
 /// Nothing in the game directory is modified: the manifest and verified-length patch ranges are
-/// stored under `.berry-preload/ldiff` and can be applied later with [`apply_cached_manifest`].
+/// stored under `.ichigo-preload/ldiff` and can be applied later with [`apply_cached_manifest`].
 pub async fn preload_manifest(
     http: &crate::http::Http,
     manifest_url: &str,
