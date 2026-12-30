@@ -2,8 +2,8 @@
 name = "ichigo-installer"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
-description = "Install, update and repair engine for Ichigo: resumable verified downloads, Sophon and Kuro game installs, archive extraction, install state and add-on packages."
+rust-version = "1.89"
+description = "Install, update and repair engine for Ichigo: resumable verified downloads, chunked, file-index and delta-patch game installs, archive extraction, install state and add-on packages."
 authors = ["FragolaTeam contributors"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/FragolaTeam/ichigo-installer"
@@ -13,12 +13,12 @@ categories = ["filesystem", "network-programming"]
 publish = false
 
 [[bin]]
-name = "sophon-plan"
-path = "src/bin/sophon-plan.rs"
+name = "chunked-plan"
+path = "src/bin/chunked-plan.rs"
 
 [[bin]]
-name = "kuro-plan"
-path = "src/bin/kuro-plan.rs"
+name = "indexed-plan"
+path = "src/bin/indexed-plan.rs"
 
 [dependencies]
 tokio = { version = "1.52", features = ["macros", "fs", "io-util", "time", "sync", "rt", "rt-multi-thread"] }
@@ -33,7 +33,7 @@ thiserror = "2.0"
 tracing = "0.1"
 libc = "0.2"
 prost = "0.14.3"
-# HDiffPatch applier for LDiff updates: FragolaTeam's fork of TwintailTeam/hdiffpatch-rs.
+# HDiffPatch applier for delta updates: FragolaTeam's fork of TwintailTeam/hdiffpatch-rs.
 # Pinned to a commit so builds (and Flatpak's offline sources) are reproducible; bump `rev` to update.
 ichigo-patcher = { git = "https://github.com/FragolaTeam/ichigo-patcher.git", rev = "067057883bd52abccf766525758b5aad9643814e", default-features = false, features = ["codec-all", "hash-all"] }
 

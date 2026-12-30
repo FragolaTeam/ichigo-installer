@@ -1,7 +1,7 @@
 //! How a parallel run ends: the one place that decides between "cancelled", "disk or platform
 //! problem" and "some pieces failed".
 //!
-//! Both engines (Sophon chunks, Kuro files) run many tasks at once and must end in exactly one
+//! Both engines (chunks, files) run many tasks at once and must end in exactly one
 //! of those states, with the same precedence:
 //!
 //! 1. the caller's cancel flag (checked by the engine itself, before [`FailureLedger::settle`]);

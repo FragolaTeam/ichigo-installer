@@ -109,7 +109,7 @@ fn marker_round_trips() {
 }
 
 #[test]
-fn the_legacy_ok_marker_still_counts_as_ready() {
+fn a_marker_with_only_ok_counts_as_ready() {
     let marker = Marker::parse("ok\n");
     assert_eq!(marker, Marker::default());
     assert_eq!(

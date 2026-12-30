@@ -1,6 +1,6 @@
-//! Segmented, streaming transfers for the Kuro engine.
+//! Segmented, streaming transfers for the indexed engine.
 //!
-//! Wuthering Waves ships a handful of multi-gigabyte `.pak` files next to thousands of small ones.
+//! Some releases ship a handful of multi-gigabyte files next to thousands of small ones.
 //! One HTTP connection per file leaves most of a fast line idle for the whole install (the big
 //! files are the long pole), so large files are cut into fixed segments that are fetched over
 //! several connections at once and written straight to their offset in a pre-sized `.part` file.
@@ -14,6 +14,7 @@
 //!   mismatch (a torn write after a crash, a bad CDN node) restarts that file from scratch once;
 //! * a server that ignores `Range` hands the file back to the plain sequential path.
 
+use crate::layout::SEGMENT_LEDGER_TAG;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -124,10 +125,10 @@ impl Run {
             return Ok(false);
         }
 
-        let url = format!("{}/{}", self.base_url, entry.name);
+        let url = format!("{}/{}", self.base_url, entry.url);
         let count = entry.size.div_ceil(SEGMENT_SIZE) as usize;
         let header = format!(
-            "kuro-segments v1 {} {} {}",
+            "{SEGMENT_LEDGER_TAG} v1 {} {} {}",
             entry.md5, entry.size, SEGMENT_SIZE
         );
 
@@ -171,7 +172,7 @@ impl Run {
                     self.rollback(&counted);
                     if crate::http::is_range_ignored(&error) {
                         tracing::info!(
-                            "[kuro] {}: the server ignores Range; downloading sequentially",
+                            "[indexed] {}: the server ignores Range; downloading sequentially",
                             entry.name
                         );
                         self.ranges_ok.store(false, Ordering::Relaxed);
@@ -204,7 +205,7 @@ impl Run {
             }
 
             tracing::warn!(
-                "[kuro] {}: md5 is {actual}, expected {}; {}",
+                "[indexed] {}: md5 is {actual}, expected {}; {}",
                 entry.name,
                 entry.md5,
                 if fresh_attempt {

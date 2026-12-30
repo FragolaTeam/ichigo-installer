@@ -17,10 +17,7 @@ use std::path::Path;
 
 use crate::error::{InstallError, IoContext, Result};
 use crate::fsutil::atomic_write;
-use crate::layout::CONFIG_INI;
-
-// The names are defined once, in `crate::layout`; these re-exports keep the historical paths.
-pub use crate::layout::{INSTALLING_MARKER, STAGING_DIRS, VERSION_FILE};
+use crate::layout::{CONFIG_INI, INSTALLING_MARKER, STAGING_DIRS, VERSION_FILE};
 
 /// Why a game directory is not considered finished.
 #[derive(Debug, Clone, PartialEq, Eq)]

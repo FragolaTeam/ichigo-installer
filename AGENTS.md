@@ -12,9 +12,9 @@ build-aux/check.sh offline    # + unit tests of dependency-free modules (rustc o
 build-aux/check.sh full       # fmt + clippy -D warnings + cargo test (CI; needs crates.io + git)
 ```
 Run `quick` before and after every edit. If you can only run `offline`, say that in your report: it
-does **not** compile the engines, `ldiff`, `http`, `exclusive` or `tests/`. Never claim "tests pass"
+does **not** compile the engines, `delta`, `http`, `exclusive` or `tests/`. Never claim "tests pass"
 for what a lane did not run. A failing rule says what broke and how to fix it; `python3 build-aux/check-contracts.py --list` shows
-all 19 rules, `--only <rule>` runs one.
+all 20 rules, `--only <rule>` runs one.
 
 ## Where things are (open one file, not the tree)
 
@@ -26,10 +26,10 @@ all 19 rules, `--only <rule>` runs one.
 | know what runs in the background, locks, cancel behaviour | `docs/EFFECTS.md` |
 | do a typical change (new field, error variant, on-disk file, backend) | `docs/CHANGING.md` (recipes + test map) |
 | know why something is the way it is | `docs/DECISIONS.md` |
+| add an installation method, or dispatch over them | `src/method.rs` |
 | classify an error for the UI | `InstallError::category()` in `src/error.rs` |
 | know what each architecture rule protects and how to adjust it | `docs/FITNESS.md` |
 
-`docs/INSTALLER.md` is design history (phases, roadmap): useful for *why*, not for *what is true now*.
 `docs/public-api.txt` is the recorded public API; a change to it is deliberate (`--bless-api`, see CHANGING).
 
 ## Invariants (each has a test or a rule; breaking one corrupts installs)
@@ -62,7 +62,7 @@ all 19 rules, `--only <rule>` runs one.
 * The throttled `Reporter` can deliver an old phase after a new one: treat `Progress` as a hint.
 * `CancelToken::from_flag` never resets: a reused flag starts the next job cancelled.
 * `safe_slot` is not injective; `extras::safe_relative` is intentionally more lenient (CONTRACTS §2).
-* Sophon and Kuro `Outcome` differ on purpose (chunks vs files).
+* chunked and indexed `Outcome` differ on purpose (chunks vs files).
 * Without network, `cargo` cannot resolve the git dependency: use `check.sh offline`.
 
 ## Finishing a task

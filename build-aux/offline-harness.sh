@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compile and run the unit tests of the modules that need no external crate, with only `rustc`.
 # For sandboxes without crates.io / git access, where `cargo test` cannot even resolve dependencies.
-# It does NOT replace `cargo test`: engines, ldiff, http and the integration tests are not covered.
+# It does NOT replace `cargo test`: engines, delta, http and the integration tests are not covered.
 # Covered: error, fsutil, layout, version, validate, game, state, dirty, journal, preload, localfile.
 # Stubs: libc (statvfs only), tempfile (tempdir only), thiserror (error.rs is rewritten on the fly).
 set -euo pipefail

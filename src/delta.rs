@@ -1,6 +1,6 @@
-//! HoYoverse LDiff manifest handling and HDiffPatch application.
+//! Delta updates: patch manifest handling and HDiffPatch application.
 //!
-//! LDiff manifests describe files and one or more version-specific HDiff patches. Each
+//! Delta manifests describe files and one or more version-specific HDiff patches. Each
 //! `PatchInfo` points at a byte range inside a downloaded patch bundle; the range is extracted
 //! to a temporary file and passed to `ichigo-patcher` (HDIFF13/HDIFF19/SF20/W26-compatible patcher).
 //!
@@ -20,17 +20,10 @@ use prost::Message;
 use crate::error::{InstallError, IoContext, Result};
 use crate::fsutil::next_temp_id;
 use crate::hash::{md5_file_quiet, md5_hex};
-use crate::layout::{self, ldiff_cache_dir};
+use crate::layout::{self, delta_cache_dir};
 use crate::progress::{CancelToken, JobContext, PatchStep, Phase, Progress};
 
-// The pre-download life cycle is game-level, not LDiff-specific: it lives in `crate::preload` and
-// is re-exported here so `ichigo_installer::ldiff::begin_preload` and friends keep working.
-pub use crate::preload::{
-    PreloadStatus, begin_preload, cached_preload_version, clear_preload_cache, has_cached_preload,
-    mark_preload_complete, preload_status,
-};
-
-/// Protobuf representation of the official HoYoverse `DiffManifest` (`manifest_ldiff.proto`).
+/// Protobuf representation of the `DiffManifest` wire format.
 #[derive(Clone, PartialEq, Message)]
 pub struct DiffManifest {
     #[prost(message, repeated, tag = "1")]
@@ -107,20 +100,20 @@ pub struct DeleteFileInfo {
     pub hash: String,
 }
 
-/// Decode a raw LDiff protobuf manifest. The manifest is not a Sophon chunk manifest.
+/// Decode a raw delta protobuf manifest. The manifest is not a chunk manifest.
 pub fn decode_manifest(raw: &[u8]) -> Result<DiffManifest> {
     // CDN manifests may be delivered as raw protobuf or zstd-compressed protobuf.
     let decoded;
     let bytes = if raw.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
         decoded = zstd::stream::decode_all(raw).map_err(|e| {
-            InstallError::InvalidData(format!("LDiff manifest is not valid zstd: {e}"))
+            InstallError::InvalidData(format!("delta manifest is not valid zstd: {e}"))
         })?;
         decoded.as_slice()
     } else {
         raw
     };
     DiffManifest::decode(bytes).map_err(|e| {
-        InstallError::InvalidData(format!("LDiff manifest is not valid protobuf: {e}"))
+        InstallError::InvalidData(format!("delta manifest is not valid protobuf: {e}"))
     })
 }
 
@@ -181,7 +174,7 @@ pub fn apply_manifest(
     Ok(applied)
 }
 
-/// Create `target`'s directory and return a unique hidden temp path next to it (`.<name>.ldiff-<pid>-<id>.<ext>`),
+/// Create `target`'s directory and return a unique hidden temp path next to it (`.<name>.delta-<pid>-<id>.<ext>`),
 /// on the same filesystem so the final rename is atomic.
 fn temp_next_to(target: &Path, ext: &str) -> Result<PathBuf> {
     let parent = target.parent().ok_or_else(|| {
@@ -190,7 +183,7 @@ fn temp_next_to(target: &Path, ext: &str) -> Result<PathBuf> {
     fs::create_dir_all(parent).context(|| format!("creating {}", parent.display()))?;
     let stem = target.file_name().unwrap_or_default().to_string_lossy();
     let (pid, id) = (std::process::id(), next_temp_id());
-    Ok(parent.join(format!(".{stem}.ldiff-{pid}-{id}.{ext}")))
+    Ok(parent.join(format!(".{stem}.delta-{pid}-{id}.{ext}")))
 }
 
 /// A signed protobuf field that a valid manifest never makes negative.
@@ -206,7 +199,7 @@ where
 fn patch_info<'a>(patch: &'a Patch, file: &DiffFileInfo) -> Result<&'a PatchInfo> {
     patch.info.as_ref().ok_or_else(|| {
         InstallError::InvalidData(format!(
-            "LDiff patch for {} has no PatchInfo",
+            "delta patch for {} has no PatchInfo",
             file.filename
         ))
     })
@@ -238,7 +231,7 @@ fn patch_one(
     if let Some(source) = &source {
         if !source.is_file() {
             return Err(InstallError::InvalidData(format!(
-                "LDiff source file is missing: {}",
+                "delta source file is missing: {}",
                 source.display()
             )));
         }
@@ -252,7 +245,7 @@ fn patch_one(
             apply_hdiff(source, patch_file, &output_temp)?;
         } else {
             fs::copy(patch_file, &output_temp)
-                .context(|| format!("copying new LDiff file {}", file.filename))?;
+                .context(|| format!("copying new delta file {}", file.filename))?;
         }
         let actual_size = fs::metadata(&output_temp)
             .context(|| format!("stat patched file {}", output_temp.display()))?
@@ -346,7 +339,7 @@ fn copy_range(source: &Path, target: &Path, offset: u64, length: u64) -> Result<
 fn verify_md5(path: &Path, expected: &str) -> Result<()> {
     if expected.len() != 32 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(InstallError::InvalidData(format!(
-            "invalid MD5 in LDiff manifest: {expected:?}"
+            "invalid MD5 in delta manifest: {expected:?}"
         )));
     }
     let actual = md5_file_quiet(path, &CancelToken::new())?;
@@ -366,13 +359,13 @@ fn verify_md5(path: &Path, expected: &str) -> Result<()> {
 }
 
 fn safe_relative(name: &str) -> Result<PathBuf> {
-    layout::safe_relative(name, "path in LDiff manifest")
+    layout::safe_relative(name, "path in delta manifest")
 }
 
-/// Summary of a LDiff pre-download. Patch ranges are kept in the preload cache so the
+/// Summary of a delta pre-download. Patch ranges are kept in the preload cache so the
 /// later update can apply them without contacting the CDN again.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct LdiffDownloadOutcome {
+pub struct DeltaDownloadOutcome {
     pub patches_total: u64,
     pub patches_downloaded: u64,
     pub patches_reused: u64,
@@ -380,12 +373,12 @@ pub struct LdiffDownloadOutcome {
     pub bytes_reused: u64,
 }
 
-/// Download only the ranges referenced by the selected installed version in a LDiff manifest.
+/// Download only the ranges referenced by the selected installed version in a delta manifest.
 /// The CDN stores several HDiff payloads inside a shared resource named by `patch_id`; each
 /// payload is retrieved with HTTP Range (`patch_offset..patch_offset + patch_length`).
 ///
 /// Nothing in the game directory is modified: the manifest and verified-length patch ranges are
-/// stored under `.ichigo-preload/ldiff` and can be applied later with [`apply_cached_manifest`].
+/// stored under the delta cache in `.ichigo-preload` and can be applied later with [`apply_cached_manifest`].
 pub async fn preload_manifest(
     http: &crate::http::Http,
     manifest_url: &str,
@@ -393,14 +386,14 @@ pub async fn preload_manifest(
     game_dir: &Path,
     from_version: &str,
     ctx: &crate::progress::JobContext,
-) -> Result<LdiffDownloadOutcome> {
+) -> Result<DeltaDownloadOutcome> {
     use crate::progress::{Phase, Progress};
     use std::collections::HashSet;
 
     ctx.cancel.check()?;
     if !manifest_url.starts_with("https://") || !patch_base_url.starts_with("https://") {
         return Err(InstallError::InvalidData(
-            "LDiff manifest and patch resources must use HTTPS".into(),
+            "delta manifest and patch resources must use HTTPS".into(),
         ));
     }
     ctx.reporter
@@ -410,7 +403,7 @@ pub async fn preload_manifest(
         .await?;
     let manifest = decode_manifest(&raw)?;
 
-    let cache_dir = ldiff_cache_dir(game_dir);
+    let cache_dir = delta_cache_dir(game_dir);
     tokio::fs::create_dir_all(&cache_dir)
         .await
         .map_err(|e| InstallError::io(format!("creating {}", cache_dir.display()), e))?;
@@ -442,19 +435,19 @@ pub async fn preload_manifest(
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         {
             return Err(InstallError::InvalidData(format!(
-                "invalid LDiff patch id for {}",
+                "invalid delta patch id for {}",
                 file.filename
             )));
         }
-        let offset = non_negative(info.patch_offset, "LDiff patch offset", &file.filename)?;
-        let length = non_negative(info.patch_length, "LDiff patch length", &file.filename)?;
+        let offset = non_negative(info.patch_offset, "delta patch offset", &file.filename)?;
+        let length = non_negative(info.patch_length, "delta patch length", &file.filename)?;
         let end = offset.checked_add(length).ok_or_else(|| {
-            InstallError::InvalidData(format!("LDiff patch range overflow for {}", file.filename))
+            InstallError::InvalidData(format!("delta patch range overflow for {}", file.filename))
         })?;
-        let bundle_size = non_negative(info.patch_size, "LDiff bundle size", &file.filename)?;
+        let bundle_size = non_negative(info.patch_size, "delta bundle size", &file.filename)?;
         if length == 0 || (bundle_size > 0 && end > bundle_size) {
             return Err(InstallError::InvalidData(format!(
-                "invalid LDiff patch range for {}",
+                "invalid delta patch range for {}",
                 file.filename
             )));
         }
@@ -495,11 +488,11 @@ pub async fn preload_manifest(
 
     let total = ranges.iter().map(|range| range.length).sum::<u64>();
     let patches_total = seen.len() as u64;
-    let mut outcome = LdiffDownloadOutcome {
+    let mut outcome = DeltaDownloadOutcome {
         patches_total,
         patches_reused: patches_total.saturating_sub(ranges.len() as u64),
         bytes_reused,
-        ..LdiffDownloadOutcome::default()
+        ..DeltaDownloadOutcome::default()
     };
     ctx.reporter
         .report_now(Progress::new(Phase::Downloading, 0, total));
@@ -535,7 +528,7 @@ const PROGRESS_TICK: Duration = Duration::from_millis(250);
 /// Download every range into the preload cache and return `(ranges, bytes)` stored.
 ///
 /// Progress is live: bytes are counted as they arrive instead of when a whole range finishes, and
-/// the smoothed network speed is published every [`PROGRESS_TICK`] (the same meter the Sophon engine
+/// the smoothed network speed is published every [`PROGRESS_TICK`] (the same meter the chunked engine
 /// uses). Reporting only on completion, with a speed of zero, is what made the UI show "0.0 B/s"
 /// for the whole pre-download, since a range can be many megabytes.
 async fn fetch_ranges(
@@ -582,7 +575,7 @@ async fn fetch_ranges(
         let mut bytes = 0u64;
         let mut collect = |joined: std::result::Result<Result<u64>, tokio::task::JoinError>| {
             let length = joined.map_err(|e| {
-                InstallError::InvalidData(format!("LDiff download task failed: {e}"))
+                InstallError::InvalidData(format!("delta download task failed: {e}"))
             })??;
             count += 1;
             bytes = bytes.saturating_add(length);
@@ -592,7 +585,7 @@ async fn fetch_ranges(
             ctx.cancel.check()?;
             while tasks.len() >= PARALLEL_RANGES {
                 let joined = tasks.join_next().await.ok_or_else(|| {
-                    InstallError::InvalidData("LDiff download task queue ended unexpectedly".into())
+                    InstallError::InvalidData("delta download task queue ended unexpectedly".into())
                 })?;
                 collect(joined)?;
             }
@@ -705,7 +698,7 @@ async fn stream_range(
     Ok(())
 }
 
-/// Apply a previously downloaded LDiff preload. Every patch range is read from the persistent
+/// Apply a previously downloaded delta preload. Every patch range is read from the persistent
 /// cache created by [`preload_manifest`], verified against the source and target file hashes,
 /// and atomically published. This is deliberately separate from pre-download so the launcher
 /// never replaces live game files with a not-yet-released version before the user updates.
@@ -770,7 +763,7 @@ pub fn apply_cached_manifest_with(
         });
         let started = std::time::Instant::now();
         tracing::info!(
-            "[ldiff] applying {seen}/{total_files}: {} ({} bytes)",
+            "[delta] applying {seen}/{total_files}: {} ({} bytes)",
             file.filename,
             file.size
         );
@@ -790,14 +783,14 @@ pub fn apply_cached_manifest_with(
             .len();
         if actual_patch_len != expected_patch_len {
             return Err(InstallError::InvalidData(format!(
-                "cached LDiff patch {} has {actual_patch_len} bytes, expected {expected_patch_len}",
+                "cached delta patch {} has {actual_patch_len} bytes, expected {expected_patch_len}",
                 patch_path.display()
             )));
         }
 
         let result = patch_one(game_dir, file, info, &patch_path, expected_target_size);
         if result.is_err() {
-            // The range has no standalone checksum in the LDiff manifest. If HDiff application
+            // The range has no standalone checksum in the delta manifest. If HDiff application
             // or the resulting file verification fails, discard this cached range so a retry
             // fetches fresh bytes instead of reusing a same-length corrupt patch forever.
             let _ = fs::remove_file(&patch_path);
@@ -805,7 +798,7 @@ pub fn apply_cached_manifest_with(
         result?;
         applied += 1;
         tracing::info!(
-            "[ldiff] applied {seen}/{total_files}: {} in {:.1}s",
+            "[delta] applied {seen}/{total_files}: {} in {:.1}s",
             file.filename,
             started.elapsed().as_secs_f32()
         );
@@ -826,7 +819,7 @@ fn cached_patch_path(cache_dir: &Path, info: &PatchInfo) -> Result<PathBuf> {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     {
         return Err(InstallError::InvalidData(format!(
-            "invalid LDiff patch id {:?}",
+            "invalid delta patch id {:?}",
             info.patch_id
         )));
     }
@@ -844,7 +837,7 @@ fn cached_manifest_path(cache_dir: &Path, manifest_url: &str) -> PathBuf {
     cache_dir.join(format!("manifest-{}.pb", manifest_key(manifest_url)))
 }
 
-/// Whether everything an LDiff job needs is already on disk: the manifest of `manifest_url` and
+/// Whether everything a delta job needs is already on disk: the manifest of `manifest_url` and
 /// every patch range it selects for `from_version`, each with its exact length.
 ///
 /// This is a purely local check (no network). It is what lets an update that follows a
@@ -852,7 +845,7 @@ fn cached_manifest_path(cache_dir: &Path, manifest_url: &str) -> PathBuf {
 /// missing, unreadable or inconsistent cache simply answers `false`: the caller then downloads
 /// the job (which still reuses whatever ranges are present) before applying it.
 pub fn is_cached_for_url(game_dir: &Path, manifest_url: &str, from_version: &str) -> bool {
-    let cache_dir = ldiff_cache_dir(game_dir);
+    let cache_dir = delta_cache_dir(game_dir);
     let Ok(raw) = fs::read(cached_manifest_path(&cache_dir, manifest_url)) else {
         return false;
     };
@@ -893,10 +886,10 @@ pub fn apply_cached_manifest_for_url_with(
     from_version: &str,
     ctx: &JobContext,
 ) -> Result<u64> {
-    let cache_dir = ldiff_cache_dir(game_dir);
+    let cache_dir = delta_cache_dir(game_dir);
     let manifest_path = cached_manifest_path(&cache_dir, manifest_url);
     let raw = fs::read(&manifest_path)
-        .context(|| format!("reading cached LDiff manifest {}", manifest_path.display()))?;
+        .context(|| format!("reading cached delta manifest {}", manifest_path.display()))?;
     let manifest = decode_manifest(&raw)?;
     apply_cached_manifest_with(game_dir, &cache_dir, &manifest, from_version, ctx)
 }
@@ -930,7 +923,7 @@ mod tests {
     }
 
     fn store_manifest(game: &Path, url: &str, manifest: &DiffManifest) -> PathBuf {
-        let cache = ldiff_cache_dir(game);
+        let cache = delta_cache_dir(game);
         fs::create_dir_all(&cache).unwrap();
         fs::write(cached_manifest_path(&cache, url), manifest.encode_to_vec()).unwrap();
         cache
@@ -977,7 +970,7 @@ mod tests {
     fn a_corrupt_cached_manifest_is_never_reported_as_cached() {
         let dir = tempfile::tempdir().unwrap();
         let url = "https://cdn.example/manifest";
-        let cache = ldiff_cache_dir(dir.path());
+        let cache = delta_cache_dir(dir.path());
         fs::create_dir_all(&cache).unwrap();
         fs::write(
             cached_manifest_path(&cache, url),

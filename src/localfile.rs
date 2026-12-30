@@ -1,5 +1,5 @@
-//! Blocking positional file I/O shared by the Sophon and Kuro engines: pre-sizing a file and
-//! writing bytes at an offset. No knowledge of manifests or chunks (see `sophon::local` for that).
+//! Blocking positional file I/O shared by the chunked and indexed engines: pre-sizing a file and
+//! writing bytes at an offset. No knowledge of manifests or chunks (see `chunked::local` for that).
 //! Run these inside `spawn_blocking`.
 
 use std::fs::{self, File, OpenOptions};

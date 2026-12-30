@@ -7,7 +7,7 @@
 //! files. [`acquire`] makes that impossible *inside one process* by queueing the second operation
 //! behind the first:
 //!
-//! * the key is the directory as the caller spelled it plus a name (`game`, `en-us`, `kuro`, an
+//! * the key is the directory as the caller spelled it plus a name (`game`, `en-us`, an
 //!   extra's id). Different names in the same directory still run in parallel, as before;
 //! * waiting is cancellable: a cancelled token ends the wait with [`InstallError::Cancelled`];
 //! * the lock is released when the returned value is dropped, including when the operation's
@@ -38,12 +38,12 @@ fn registry() -> &'static Registry {
 
 /// Proof that the caller is the only writer for its key. Released on drop.
 #[must_use = "the lock is released as soon as this value is dropped"]
-pub(crate) struct Exclusive {
+pub struct Exclusive {
     _guard: OwnedMutexGuard<()>,
 }
 
 /// Wait for exclusive use of `(dir, name)`; `Err(Cancelled)` if `cancel` fires while waiting.
-pub(crate) async fn acquire(dir: &Path, name: &str, cancel: &CancelToken) -> Result<Exclusive> {
+pub async fn acquire(dir: &Path, name: &str, cancel: &CancelToken) -> Result<Exclusive> {
     let lock = {
         let mut map = registry().lock().unwrap_or_else(PoisonError::into_inner);
         map.entry((dir.to_owned(), name.to_owned()))

@@ -1,12 +1,12 @@
-//! Read-only measurement for Wuthering Waves: how much would an install/update download?
+//! Read-only measurement for a file-index release: how much would an install/update download?
 //!
 //! ```text
-//! kuro-plan <game_dir> <index_url> <base_url>
+//! indexed-plan <game_dir> <index_url> <base_url>
 //! ```
 //!
 //! Files are only hashed, nothing is written to `<game_dir>`.
 
-use ichigo_installer::kuro::{KuroInstaller, KuroJob};
+use ichigo_installer::indexed::{IndexedInstaller, IndexedJob};
 use ichigo_installer::{Http, JobContext};
 use std::path::PathBuf;
 
@@ -18,16 +18,16 @@ fn mib(bytes: u64) -> f64 {
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 3 {
-        eprintln!("usage: kuro-plan <game_dir> <index_url> <base_url>");
+        eprintln!("usage: indexed-plan <game_dir> <index_url> <base_url>");
         std::process::exit(2);
     }
-    let job = KuroJob {
+    let job = IndexedJob {
         index_url: args[1].clone(),
         base_url: args[2].clone(),
     };
-    let result = match Http::new("ichigo-installer/kuro-plan") {
+    let result = match Http::new("ichigo-installer/indexed-plan") {
         Ok(http) => {
-            KuroInstaller::new(http)
+            IndexedInstaller::new(http)
                 .plan(&PathBuf::from(&args[0]), &job, &JobContext::new())
                 .await
         }

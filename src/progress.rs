@@ -18,7 +18,7 @@ pub enum Phase {
     /// Hashing downloaded data.
     Verifying,
     Extracting,
-    /// Applying downloaded HDiff / LDiff patches over the installed files. Local disk work, not a
+    /// Applying downloaded HDiff delta patches over the installed files. Local disk work, not a
     /// transfer. Cancel is honoured *between* files (each one is replaced atomically and a later run
     /// skips the ones already done) but not inside one HDiff application, which can take a while
     /// on multi-gigabyte files. [`Progress`] counts patched bytes here and [`Reporter::patch`]

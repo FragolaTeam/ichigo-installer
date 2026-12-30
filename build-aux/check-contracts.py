@@ -14,18 +14,13 @@ SRC = ROOT / "src"
 # Layers: a module may import only modules of its own layer or below.
 # 0 leaf contracts -> 1 infrastructure -> 2 engines/managers
 CORE = {"layout", "version", "validate", "error", "fsutil", "hash", "progress", "state", "dirty",
-        "journal", "ledger", "localfile", "preload", "game", "http", "download", "archive", "exclusive"}
-BACKENDS = {"sophon", "kuro", "ldiff", "extras"}
+        "journal", "ledger", "localfile", "preload", "game", "http", "download", "archive", "exclusive", "method"}
+BACKENDS = {"chunked", "indexed", "delta", "extras"}
 # backend -> backends it may NOT import (siblings stay independent)
-FORBIDDEN_SIBLINGS = {
-    "sophon": {"kuro", "ldiff", "extras"},
-    "kuro": {"sophon", "ldiff", "extras"},
-    "ldiff": {"sophon", "kuro", "extras"},
-    "extras": {"sophon", "kuro", "ldiff"},
-}
+FORBIDDEN_SIBLINGS = {name: BACKENDS - {name} for name in BACKENDS}
 # Literals that are part of the on-disk format: only layout.rs may spell them.
 DISK_LITERALS = ['".ichigo-installing"', '".ichigo-version"', '"config.ini"', '"downloading"', '"patching"',
-                 '"repairing"', '".ichigo-sophon"', '".ichigo-kuro"', '".dirty"', '"journal-"',
+                 '"repairing"', '".ichigo-chunked"', '".ichigo-indexed"', '".dirty"', '"journal-"',
                  '".ichigo-extra-"', '".ichigo-preload"', '"READY"', '"target-version"',
                  '"complete-version"']
 
@@ -165,7 +160,7 @@ def check_layers_complete(src):
 
 # Files that are already large may not grow; shrinking one lowers its ceiling by hand.
 SIZE_CEILING = 600
-SIZE_EXCEPTIONS = {"ldiff.rs": 1500, "sophon/engine.rs": 1150, "kuro/mod.rs": 1050, "kuro/segments.rs": 600}
+SIZE_EXCEPTIONS = {"delta.rs": 1500, "chunked/engine.rs": 1150, "indexed/mod.rs": 1050, "indexed/segments.rs": 600}
 
 
 def check_file_size(src):
@@ -268,13 +263,13 @@ def check_no_cycles(src):
 # std) are unrestricted. A new use of a confined crate elsewhere is a decision, not an accident.
 CRATE_HOMES = {
     "reqwest": {"http", "download", "error"},
-    "ichigo_patcher": {"ldiff"},
-    "prost": {"sophon", "ldiff"},
+    "ichigo_patcher": {"delta"},
+    "prost": {"chunked", "delta"},
     "liblzma": {"archive"}, "flate2": {"archive"}, "tar": {"archive"}, "zip": {"archive"},
-    "zstd": {"archive", "sophon", "ldiff"},
+    "zstd": {"archive", "chunked", "delta"},
     "sha2": {"hash"},
-    "md5": {"hash", "sophon", "kuro", "ldiff"},
-    "serde": {"kuro", "extras"}, "serde_json": {"kuro", "extras"},
+    "md5": {"hash", "chunked", "indexed", "delta"},
+    "serde": {"indexed", "extras"}, "serde_json": {"indexed", "extras"},
     "libc": {"fsutil"},
     "thiserror": {"error"},
 }
@@ -333,11 +328,14 @@ CRITICAL_TESTS = {
     "src/preload.rs": ["the_preload_status_follows_the_life_cycle"],
     "src/exclusive.rs": ["the_same_key_waits_and_another_name_does_not"],
     "src/validate.rs": ["urls_need_an_http_scheme_and_a_rest"],
-    "tests/contracts.rs": ["historical_paths_resolve_to_the_single_definition",
+    "tests/contracts.rs": ["staging_directories_count_as_unfinished_work",
                            "an_invalid_job_fails_before_any_request_or_disk_write"],
-    "tests/engines_offline.rs": ["sophon_second_run_is_free_and_a_pending_update_to_another_release_hashes_again",
-                                 "kuro_second_run_is_free_and_a_pending_update_to_another_release_hashes_again",
-                                 "sophon_repair_prunes_files_the_new_manifest_no_longer_lists"],
+    "tests/engines_offline.rs": ["chunked_second_run_is_free_and_a_pending_update_to_another_release_hashes_again",
+                                 "indexed_second_run_is_free_and_a_pending_update_to_another_release_hashes_again",
+                                 "chunked_repair_prunes_files_the_new_manifest_no_longer_lists",
+                                 "indexed_prune_dirs_drop_unlisted_files_and_nothing_outside_them",
+                                 "indexed_a_game_that_patched_itself_past_the_release_keeps_its_saved_dir",
+                                 "indexed_prune_and_preserve_paths_cannot_leave_the_game_folder"],
     "tests/game_and_progress.rs": ["the_install_marker_makes_a_game_resumable_until_it_is_finished"],
     "tests/archive.rs": ["tar_entries_outside_the_destination_are_skipped",
                          "zip_entries_outside_the_destination_are_skipped"],
@@ -483,11 +481,32 @@ def check_public_api(src):
         f"{API_SNAPSHOT}, and say in the change that the API changed (removals and signature changes break the launcher)."]
 
 
+# Vendor and franchise names say nothing about behaviour.
+VENDOR_NAMES = re.compile(r"sophon|kuro|ldiff|hoyo|wuthering|genshin|star ?rail|zenless|honkai|silver ?palace|yostar", re.I)
+
+
+def check_vendor_neutral(src):
+    """Code, tests and docs name behaviour, never publishers or franchises."""
+    root = src.parent
+    files = [root / name for name in ("README.md", "AGENTS.md", "CLAUDE.md", "Cargo.toml")]
+    for folder in ("src", "tests", "docs", "build-aux", ".github"):
+        files += sorted(f for f in (root / folder).rglob("*") if f.is_file() and "__pycache__" not in f.parts)
+    errors = []
+    for file in files:
+        if not file.exists() or file.name == "check-contracts.py":
+            continue
+        for number, line in enumerate(file.read_text(errors="ignore").split("\n"), 1):
+            match = VENDOR_NAMES.search(line)
+            if match:
+                errors.append(f"vendor-neutral: {file.relative_to(root)}:{number}: `{match.group(0)}` names a vendor; describe the behaviour")
+    return errors
+
+
 RULES = [check_orphans, check_layers, check_disk_literals, check_unwrap, check_module_docs,
          check_ambient_state, check_spawn_guard, check_layers_complete, check_file_size,
          check_agent_entry, check_tests_documented, check_doc_links, check_no_cycles,
          check_external_crates, check_unsafe, check_no_host_effects, check_critical_tests,
-         check_dependencies, check_public_api]
+         check_dependencies, check_public_api, check_vendor_neutral]
 
 
 def run(src):
@@ -516,7 +535,7 @@ def self_test():
 
     mutations = {
         "check_orphans": create("src/orphan.rs", "//! x\n"),
-        "check_layers": prepend("src/version.rs", "use crate::sophon::engine::WORK_DIR;"),
+        "check_layers": prepend("src/version.rs", "use crate::chunked::engine::WORK_DIR;"),
         "check_disk_literals": prepend("src/version.rs", 'const X: &str = ".ichigo-version";'),
         "check_unwrap": prepend("src/version.rs", "fn f() { Some(1).unwrap(); }"),
         "check_module_docs": create("src/nodoc.rs", "fn f() {}\n"),
@@ -534,6 +553,7 @@ def self_test():
         "check_critical_tests": replace("src/layout.rs", "fn names_are_stable", "fn names_are_unchecked"),
         "check_dependencies": replace("Cargo.toml", "[dependencies]\n", "[dependencies]\nrand = \"0.8\"\n"),
         "check_public_api": prepend("src/version.rs", "pub fn sneaky() {}"),
+        "check_vendor_neutral": prepend("src/version.rs", "// Genshin only"),
     }
     failures = 0
     for rule in RULES:

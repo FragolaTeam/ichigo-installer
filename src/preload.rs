@@ -1,9 +1,9 @@
 //! Game-level life cycle of a pre-download: which version it targets, whether it finished, and
 //! whether the update that consumes it already happened.
 //!
-//! It is shared by both ways of pre-downloading (Sophon chunks and LDiff patches), so it lives
-//! apart from [`crate::ldiff`] (which re-exports everything here under its historical paths) and
-//! from the Sophon engine. All state is two small files in `.ichigo-preload/` (see
+//! It is shared by both ways of pre-downloading (chunks and delta patches), so it lives
+//! apart from [`crate::delta`]
+//! and from the chunked engine. All state is two small files in `.ichigo-preload/` (see
 //! [`crate::layout`]):
 //!
 //! ```text
@@ -13,7 +13,7 @@
 //!       +------------- clear_preload_cache <---- Stale(v) <--- installed >= v ------+
 //! ```
 //!
-//! `complete-version` is written last and removed first (INSTALLER.md rule 1).
+//! `complete-version` is written last and removed first.
 
 use std::fs;
 use std::path::Path;
@@ -25,8 +25,8 @@ use crate::version::compare_versions;
 
 /// Version of the completed pre-download waiting in the cache, if there is one.
 ///
-/// The marker is written only after every preload job (game data and voice packs, LDiff or
-/// Sophon) has succeeded, and removed as soon as another pre-download starts or the game is
+/// The marker is written only after every preload job (game data and voice packs, delta or
+/// chunks) has succeeded, and removed as soon as another pre-download starts or the game is
 /// updated.
 pub fn cached_preload_version(game_dir: &Path) -> Option<String> {
     let text = fs::read_to_string(preload_root(game_dir).join(PRELOAD_COMPLETE_VERSION)).ok()?;
@@ -117,7 +117,7 @@ pub fn preload_status(game_dir: &Path, installed_version: Option<&str>) -> Prelo
     }
 }
 
-/// Remove every cached pre-download (LDiff patch ranges, Sophon chunks, markers) once the game
+/// Remove every cached pre-download (patch ranges, chunks, markers) once the game
 /// has been updated: the cache belongs to a version that is now installed, so it must not keep
 /// hiding the button of the next pre-download.
 pub fn clear_preload_cache(game_dir: &Path) -> Result<()> {
@@ -198,7 +198,7 @@ mod tests {
         let game = dir.path();
         begin_preload(game, "7.2.0").unwrap();
         mark_preload_complete(game, "7.2.0").unwrap();
-        let stale = crate::layout::ldiff_cache_dir(game);
+        let stale = crate::layout::delta_cache_dir(game);
         fs::create_dir_all(&stale).unwrap();
         fs::write(stale.join("old.hdiff"), b"x").unwrap();
 

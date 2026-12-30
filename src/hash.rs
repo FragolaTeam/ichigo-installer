@@ -1,4 +1,4 @@
-//! Checksums: SHA-256 (extras) and MD5 (Sophon chunks, Kuro files).
+//! Checksums: SHA-256 (extras) and MD5 (chunks, indexed files).
 
 use std::fs::File;
 use std::io::Read;
@@ -64,7 +64,7 @@ pub fn md5_file(path: &Path, ctx: &JobContext) -> Result<String> {
 }
 
 /// MD5 of a whole file that only polls `cancel` (no progress report). Blocking. The one file-MD5
-/// loop for callers that have no [`JobContext`] (Sophon's whole-file check, LDiff's manifest checks).
+/// loop for callers that have no [`JobContext`] (the chunked whole-file check, the delta manifest checks).
 pub(crate) fn md5_file_quiet(path: &Path, cancel: &CancelToken) -> Result<String> {
     digest_with::<Md5>(path, cancel, |_, _| {})
 }

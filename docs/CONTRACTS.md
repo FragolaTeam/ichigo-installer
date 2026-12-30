@@ -9,26 +9,26 @@ mechanical parts (run it before pushing; CI does).
 ```
 leaf contracts   layout  version  validate  error
                     ▲
-infrastructure   fsutil  hash  progress  state  dirty  journal  ledger  localfile  preload  game  http  download  archive
+infrastructure   fsutil  hash  progress  state  dirty  journal  ledger  localfile  preload  game  http  download  archive  exclusive  method
                     ▲
-backends         sophon   kuro   ldiff   extras      (never import each other)
+backends         chunked  indexed  delta  extras     (never import each other)
 ```
 
 * **Core never imports a backend.** Anything two backends need lives in core: path safety and
   on-disk names in `layout`, version order in `version`, the pre-download life cycle in `preload`,
   positional file I/O in `localfile`.
-* **Backends are siblings.** `sophon`, `kuro`, `ldiff`, `extras` do not import each other.
-  (`ldiff` used to import the Sophon engine for one constant and a removed module for version ordering; `journal` and
-  `kuro` used to import `sophon::manifest` for path helpers. Those edges are gone.)
-* Old import paths are kept as re-exports (`ldiff::begin_preload`,
-  `game::VERSION_FILE`, `sophon::engine::WORK_DIR`...). `tests/contracts.rs` pins them.
+* **Backends are siblings.** `chunked`, `indexed`, `delta`, `extras` do not import each other.
+  (`delta` used to import the chunked engine for one constant and a removed module for version ordering; `journal` and
+  `indexed` used to import `chunked::manifest` for path helpers. Those edges are gone.)
+* Old import paths are kept as re-exports (`delta::begin_preload`,
+  `game::VERSION_FILE`, `chunked::engine::WORK_DIR`...). `tests/contracts.rs` pins them.
 
 ## 2. The on-disk contract
 
 `layout.rs` is the only place that spells a file or directory name. The registry with owners and
 meaning is in `STATE_MACHINES.md` §0. Changing a value is a format migration for every installed game.
 Two path-safety rules decide what remote data may write: `layout::safe_relative` (manifest, index and
-LDiff paths: no empty, `..`, absolute, `.`, newline or NUL) and `layout::safe_slot`.
+delta paths: no empty, `..`, absolute, `.`, newline or NUL) and `layout::safe_slot`.
 
 Known deliberate difference: `extras` has its own, more lenient `safe_relative` (it also accepts a
 leading `./` and does not reject line breaks) because it names GitHub release assets, not game files.
@@ -37,10 +37,10 @@ leading `./` and does not reject line breaks) because it names GitHub release as
 
 | input | where checked | rule |
 | --- | --- | --- |
-| `SophonJob` / `KuroJob` | first thing every installer operation does (`job.validate()`), before network or disk | slot not blank; URLs `http(s)://…` |
+| `ChunkedJob` / `IndexedJob` | first thing every installer operation does (`job.validate()`), before network or disk | slot not blank; URLs `http(s)://…` |
 | `Checksum::sha256` / `md5` | constructor | exact hex length |
 | manifest / index file names | when decoding | `layout::safe_relative` |
-| chunk names | when decoding the Sophon manifest | no `/ \ NUL ? #`, not `.`/`..` |
+| chunk names | when decoding the chunked manifest | no `/ \ NUL ? #`, not `.`/`..` |
 
 Rules live in `validate.rs`. They only reject what could never have worked.
 
@@ -64,11 +64,15 @@ holes; a failed run leaves everything verified so far in place.
 
 ## 5. Public API surface
 
-`pub` items are the API. Engines expose one struct each (`SophonInstaller`, `KuroInstaller`) with
-`install` / `repair` / `plan` (Sophon also `preload`) taking `(&Path, &Job, &JobContext)` and returning an
+`pub` items are the API. Engines expose one struct each (`ChunkedInstaller`, `IndexedInstaller`) with
+`install` / `repair` / `plan` (chunked also `preload`) taking `(&Path, &Job, &JobContext)` and returning an
 `Outcome`; the two `Outcome` types have different fields on purpose (chunks vs files).
-Everything `pub(crate)` or private is free to change. `sophon::FileChunk`, `ManifestFile` and
-`SophonManifest` are `#[doc(hidden)]`: exposed for the integration tests only.
+Everything `pub(crate)` or private is free to change. `chunked::FileChunk`, `ManifestFile` and
+`WireManifest` are `#[doc(hidden)]`: exposed for the integration tests only.
+
+`method::Installable` (object safe, implemented for `Bound<Installer, Job>`) is the method-independent
+view: `supports` says which operations exist, an unsupported one fails before any effect, and
+`execute` returns a `Summary`. `exclusive::acquire` is public for methods defined outside the crate.
 
 ## 6. Effects and concurrency
 

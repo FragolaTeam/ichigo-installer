@@ -1,24 +1,26 @@
-//! Kuro Games (Wuthering Waves).
+//! File-index method: the release is a list of whole files with their checksums.
 //!
-//! A Kuro release is one JSON index: a list of `{dest, md5, size}` files served from a base URL.
+//! A release is one JSON index: a list of `{dest, md5, size}` files served from a base URL.
 //! There are no chunks to reuse, so the unit of work is the file, and the rule is the same one the
-//! Sophon engine follows for chunks: look at what is on disk, keep what matches, fetch the rest.
+//! chunked engine follows for chunks: look at what is on disk, keep what matches, fetch the rest.
 //!
 //! * install, update, resume and repair are one operation. Repair only differs in trusting
 //!   nothing (every file is hashed);
 //! * files are downloaded into `downloading/<dest>` (resumable `.part` + MD5 check, see
 //!   [`crate::download`]) and moved into place only once complete, so a file in the game folder is
 //!   never half written and an interrupted update leaves the old, working file alone;
-//! * `.ichigo-kuro/index.json` records what the last successful run installed: unchanged files are
+//! * `index.json` under [`STORED_DIR`] records what the last successful run installed: unchanged files are
 //!   accepted without hashing (size must still match), and only files listed there can ever be
-//!   pruned, so saves and settings that no index mentions are never touched;
-//! * `downloading/journal-kuro` remembers files verified during an interrupted run, so resuming a
+//!   pruned, so saves and settings that no index mentions are never touched. The exception is
+//!   declared by the index itself, see [`retention`];
+//! * the journal in the staging directory remembers files verified during an interrupted run, so resuming a
 //!   130 GB update does not hash everything again;
 //! * any file that cannot be fetched makes the operation fail (`Incomplete`); nothing is ever
 //!   reported as finished with holes;
 //! * big files (the multi-gigabyte paks) are fetched in parallel segments over several connections
 //!   and streamed to disk, see [`segments`]; small files travel one connection each.
 
+mod retention;
 mod segments;
 
 use std::collections::HashMap;
@@ -42,14 +44,16 @@ use crate::http::Http;
 use crate::journal::Journal;
 use crate::layout::{self, safe_relative as safe_path};
 use crate::ledger::{FailureLedger, Settled};
+use crate::method::{Bound, ExecuteFuture, Installable, Operation, Summary, unsupported};
 use crate::progress::{AbortOnDrop, CancelToken, JobContext, Phase, Progress, SpeedMeter};
+use retention::{RawPreserve, Retention};
 
-pub const STORED_DIR: &str = layout::KURO_STORED_DIR;
 const STORED_INDEX: &str = "index.json";
-/// Name of this engine's "dirty" marker (`.ichigo-kuro/index.dirty`), see [`crate::dirty`].
+/// Name of this engine's "dirty" marker (`index.dirty` under [`STORED_DIR`]), see [`crate::dirty`].
 const STORED_SLOT: &str = "index";
+const STORED_DIR: &str = layout::INDEXED_STORED_DIR;
 const WORK_DIR: &str = layout::DOWNLOADING_DIR;
-const JOURNAL_SLOT: &str = "kuro";
+const JOURNAL_SLOT: &str = layout::INDEXED_JOURNAL_SLOT;
 /// Files handled at once. Big ones fan out into segments (see [`segments`]); small ones are
 /// latency bound, so more of them are kept in flight than there are big transfers.
 const FILES_IN_FLIGHT: usize = 12;
@@ -58,12 +62,12 @@ const MAX_INDEX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Where a release lives: `<base_url>/<dest>` is a file's URL.
 #[derive(Debug, Clone)]
-pub struct KuroJob {
+pub struct IndexedJob {
     pub index_url: String,
     pub base_url: String,
 }
 
-impl KuroJob {
+impl IndexedJob {
     /// Same as the struct literal; kept so callers do not break when fields are added.
     pub fn new(index_url: impl Into<String>, base_url: impl Into<String>) -> Self {
         Self {
@@ -72,7 +76,7 @@ impl KuroJob {
         }
     }
 
-    /// Checks the job without touching the network or the disk. Every [`KuroInstaller`]
+    /// Checks the job without touching the network or the disk. Every [`IndexedInstaller`]
     /// operation calls it first and returns [`InstallError::InvalidData`] on failure.
     pub fn validate(&self) -> Result<()> {
         crate::validate::http_url("index_url", &self.index_url)?;
@@ -86,11 +90,19 @@ struct RawIndex {
     resource: Vec<RawResource>,
     #[serde(default, alias = "deleteFiles")]
     delete_files: Vec<String>,
+    #[serde(default, rename = "pruneDirs")]
+    prune_dirs: Vec<String>,
+    #[serde(default)]
+    preserve: Option<RawPreserve>,
 }
 
 #[derive(Debug, Deserialize)]
 struct RawResource {
     dest: String,
+    /// Download path relative to the base URL, for releases whose URLs are not their file names
+    /// (content-addressed CDNs). Absent (the common case): the same as `dest`.
+    #[serde(default)]
+    url: Option<String>,
     md5: String,
     size: u64,
     #[serde(default, rename = "chunkInfos")]
@@ -167,6 +179,8 @@ fn tile_regions(size: u64, chunks: &[RawChunk]) -> Vec<Region> {
 #[derive(Debug, Clone)]
 struct Entry {
     name: String,
+    /// Path under the base URL; equals `name` unless the index says otherwise.
+    url: String,
     path: PathBuf,
     md5: String,
     size: u64,
@@ -180,16 +194,17 @@ struct Index {
     id: String,
     files: Vec<Entry>,
     delete: Vec<PathBuf>,
+    retention: Retention,
     raw: Vec<u8>,
 }
 
 impl Index {
     fn parse(raw: Vec<u8>) -> Result<Self> {
         let parsed: RawIndex = serde_json::from_slice(&raw)
-            .map_err(|e| InstallError::InvalidData(format!("Kuro index is not valid JSON: {e}")))?;
+            .map_err(|e| InstallError::InvalidData(format!("file index is not valid JSON: {e}")))?;
         if parsed.resource.is_empty() {
             return Err(InstallError::InvalidData(
-                "Kuro index lists no files".into(),
+                "file index lists no files".into(),
             ));
         }
         let mut files = Vec::with_capacity(parsed.resource.len());
@@ -198,8 +213,16 @@ impl Index {
             // The name ends up in a URL: no query or fragment tricks.
             if resource.dest.contains(['?', '#', '\\']) {
                 return Err(InstallError::InvalidData(format!(
-                    "unsafe file name in Kuro index: {:?}",
+                    "unsafe file name in file index: {:?}",
                     resource.dest
+                )));
+            }
+            let url = resource.url.unwrap_or_else(|| resource.dest.clone());
+            // Same rules as a file name: relative, no traversal, no query or fragment.
+            safe_path(&url, "download path in manifest")?;
+            if url.contains(['?', '#', '\\']) {
+                return Err(InstallError::InvalidData(format!(
+                    "unsafe download path in file index: {url:?}"
                 )));
             }
             let Checksum::Md5(md5) = Checksum::md5(&resource.md5)? else {
@@ -212,6 +235,7 @@ impl Index {
                 .unwrap_or_default();
             files.push(Entry {
                 name: resource.dest,
+                url,
                 path,
                 md5,
                 size: resource.size,
@@ -223,10 +247,12 @@ impl Index {
             .iter()
             .filter_map(|name| safe_path(name, "file name in manifest").ok())
             .collect();
+        let retention = Retention::parse(&parsed.prune_dirs, parsed.preserve)?;
         Ok(Self {
             id: hex(&Md5::digest(&raw)),
             files,
             delete,
+            retention,
             raw,
         })
     }
@@ -237,27 +263,6 @@ impl Index {
 
     fn load_stored(game_dir: &Path) -> Option<Self> {
         Self::parse(fs::read(game_dir.join(STORED_DIR).join(STORED_INDEX)).ok()?).ok()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Install,
-    Repair,
-    Plan,
-}
-
-impl Action {
-    fn writes_game(self) -> bool {
-        self != Self::Plan
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Install => "install",
-            Self::Repair => "repair",
-            Self::Plan => "plan",
-        }
     }
 }
 
@@ -282,11 +287,11 @@ pub struct Outcome {
 }
 
 #[derive(Debug, Clone)]
-pub struct KuroInstaller {
+pub struct IndexedInstaller {
     http: Http,
 }
 
-impl KuroInstaller {
+impl IndexedInstaller {
     pub fn new(http: Http) -> Self {
         Self { http }
     }
@@ -294,38 +299,43 @@ impl KuroInstaller {
     pub async fn install(
         &self,
         game_dir: &Path,
-        job: &KuroJob,
+        job: &IndexedJob,
         ctx: &JobContext,
     ) -> Result<Outcome> {
-        self.run(Action::Install, game_dir, job, ctx).await
+        self.run(Operation::Install, game_dir, job, ctx).await
     }
 
     /// Like `install` but trusts nothing: every file is hashed.
     pub async fn repair(
         &self,
         game_dir: &Path,
-        job: &KuroJob,
+        job: &IndexedJob,
         ctx: &JobContext,
     ) -> Result<Outcome> {
-        self.run(Action::Repair, game_dir, job, ctx).await
+        self.run(Operation::Repair, game_dir, job, ctx).await
     }
 
     /// Read-only: what would an install download? (Hashes files, writes nothing.)
-    pub async fn plan(&self, game_dir: &Path, job: &KuroJob, ctx: &JobContext) -> Result<Outcome> {
-        self.run(Action::Plan, game_dir, job, ctx).await
+    pub async fn plan(
+        &self,
+        game_dir: &Path,
+        job: &IndexedJob,
+        ctx: &JobContext,
+    ) -> Result<Outcome> {
+        self.run(Operation::Plan, game_dir, job, ctx).await
     }
 
     async fn run(
         &self,
-        action: Action,
+        action: Operation,
         game_dir: &Path,
-        job: &KuroJob,
+        job: &IndexedJob,
         ctx: &JobContext,
     ) -> Result<Outcome> {
         ctx.cancel.check()?;
         job.validate()?;
-        // One writer per game directory (see the Sophon engine); plans only read.
-        let _exclusive = if action == Action::Plan {
+        // One writer per game directory (see the chunked engine); plans only read.
+        let _exclusive = if action == Operation::Plan {
             None
         } else {
             Some(crate::exclusive::acquire(game_dir, JOURNAL_SLOT, &ctx.cancel).await?)
@@ -334,7 +344,7 @@ impl KuroInstaller {
             .report_now(Progress::new(Phase::Resolving, 0, 0));
         let index = fetch_index(&self.http, &job.index_url, ctx).await?;
         tracing::info!(
-            "[kuro] {} game: {} files, {} to describe, index {}",
+            "[indexed] {} game: {} files, {} to describe, index {}",
             action.name(),
             index.files.len(),
             crate::error::format_bytes(index.total()),
@@ -352,6 +362,39 @@ impl KuroInstaller {
     }
 }
 
+impl From<Outcome> for Summary {
+    fn from(o: Outcome) -> Self {
+        Self {
+            files: o.files,
+            bytes_total: o.bytes_total,
+            bytes_missing: o.bytes_missing,
+            bytes_fetched: o.bytes_fetched,
+            files_pruned: o.files_pruned,
+        }
+    }
+}
+
+impl Installable for Bound<IndexedInstaller, IndexedJob> {
+    fn operations(&self) -> &'static [Operation] {
+        &[Operation::Install, Operation::Repair, Operation::Plan]
+    }
+
+    fn execute<'a>(
+        &'a self,
+        operation: Operation,
+        game_dir: &'a Path,
+        ctx: &'a JobContext,
+    ) -> ExecuteFuture<'a> {
+        Box::pin(async move {
+            if !self.supports(operation) {
+                return Err(unsupported(operation));
+            }
+            let run = self.installer.run(operation, game_dir, &self.job, ctx);
+            run.await.map(Summary::from)
+        })
+    }
+}
+
 async fn fetch_index(http: &Http, url: &str, ctx: &JobContext) -> Result<Index> {
     let mut last = None;
     for _ in 0..2 {
@@ -365,11 +408,13 @@ async fn fetch_index(http: &Http, url: &str, ctx: &JobContext) -> Result<Index> 
 }
 
 struct Run {
-    action: Action,
+    action: Operation,
     http: Http,
     game_dir: PathBuf,
     base_url: String,
     index: Index,
+    /// Folder the installed game has updated past this release: left alone (see [`retention`]).
+    held: Option<PathBuf>,
     /// name -> (md5, size) of the previous successful run.
     stored: Option<HashMap<String, (String, u64)>>,
     journal: Option<Journal>,
@@ -405,13 +450,18 @@ struct Run {
 
 impl Run {
     fn new(
-        action: Action,
+        action: Operation,
         http: Http,
         game_dir: &Path,
-        job: &KuroJob,
-        index: Index,
+        job: &IndexedJob,
+        mut index: Index,
         ctx: JobContext,
     ) -> Result<Self> {
+        let held = index.retention.held(game_dir).map(Path::to_owned);
+        if let Some(dir) = &held {
+            tracing::info!("[indexed] the game is newer than this release: leaving {dir:?} alone");
+            index.files.retain(|f| !f.path.starts_with(dir));
+        }
         if action.writes_game() {
             crate::dirty::begin(&game_dir.join(STORED_DIR), STORED_SLOT, &index.id)?;
         }
@@ -427,7 +477,7 @@ impl Run {
             None
         };
         // Repair must not take anyone's word for what is on disk.
-        let stored = (action == Action::Install)
+        let stored = (action == Operation::Install)
             .then(|| Index::load_stored(game_dir))
             .flatten()
             // An interrupted update to another release leaves the disk out of step with it.
@@ -435,8 +485,11 @@ impl Run {
                 crate::dirty::allows_trust(&game_dir.join(STORED_DIR), STORED_SLOT, &index.id)
             })
             .map(|old| {
+                // The game rewrote what it holds back: the stored index no longer vouches for it.
+                let rewritten = old.retention.held(game_dir).map(Path::to_owned);
                 old.files
                     .into_iter()
+                    .filter(|f| !rewritten.as_ref().is_some_and(|d| f.path.starts_with(d)))
                     .map(|f| (f.name, (f.md5, f.size)))
                     .collect()
             });
@@ -446,6 +499,7 @@ impl Run {
             game_dir: game_dir.to_owned(),
             base_url: job.base_url.trim_end_matches('/').to_owned(),
             index,
+            held,
             stored,
             journal,
             ctx,
@@ -493,7 +547,7 @@ impl Run {
     async fn execute(self: Arc<Self>) -> Result<Outcome> {
         let total = self.index.total();
         // Dropped with this function, so the ticker also dies if the caller drops the operation.
-        let _ticker = (self.action != Action::Plan)
+        let _ticker = (self.action != Operation::Plan)
             .then(|| AbortOnDrop(tokio::spawn(self.clone().tick(total))));
         let result = self.clone().process_all().await;
         result?;
@@ -594,7 +648,7 @@ impl Run {
     }
 
     fn record(&self, error: InstallError) {
-        self.ledger.record(error, "[kuro]");
+        self.ledger.record(error, "[indexed]");
     }
 
     fn trusted(&self, entry: &Entry) -> bool {
@@ -645,7 +699,7 @@ impl Run {
         }
 
         self.bytes_missing.fetch_add(entry.size, Ordering::Relaxed);
-        if self.action == Action::Plan {
+        if self.action == Operation::Plan {
             return Ok(());
         }
         if entry.size >= segments::SEGMENT_MIN_FILE
@@ -699,7 +753,7 @@ impl Run {
             .fetch_add((matched.len() - missing.len()) as u64, Ordering::Relaxed);
         self.bytes_missing
             .fetch_add(missing_bytes, Ordering::Relaxed);
-        if self.action == Action::Plan {
+        if self.action == Operation::Plan {
             return Ok(true);
         }
         if missing.is_empty() && fs::metadata(path).map(|m| m.len()).unwrap_or(0) == entry.size {
@@ -717,7 +771,7 @@ impl Run {
                 .map_err(|e| InstallError::Archive(format!("background task failed: {e}")))??
         };
         let file = Arc::new(file);
-        let url = format!("{}/{}", self.base_url, entry.name);
+        let url = format!("{}/{}", self.base_url, entry.url);
 
         let mut set: JoinSet<Result<u64>> = JoinSet::new();
         for &k in &missing {
@@ -772,7 +826,7 @@ impl Run {
             Some(error @ (InstallError::Io { .. } | InstallError::NoSpace { .. })) => Err(error),
             Some(error) => {
                 tracing::warn!(
-                    "[kuro] {}: range update failed ({error}); downloading the whole file instead",
+                    "[indexed] {}: range update failed ({error}); downloading the whole file instead",
                     entry.name
                 );
                 if crate::http::is_range_ignored(&error) {
@@ -795,7 +849,7 @@ impl Run {
 
     async fn fetch(self: &Arc<Self>, entry: &Entry, final_path: &Path) -> Result<()> {
         let staged = self.game_dir.join(WORK_DIR).join(&entry.path);
-        let url = format!("{}/{}", self.base_url, entry.name);
+        let url = format!("{}/{}", self.base_url, entry.url);
         let spec = DownloadSpec::new(url, &staged).with_checksum(Checksum::Md5(entry.md5.clone()));
 
         // download_file reports per-file numbers; fold them into the shared byte counters.
@@ -899,8 +953,9 @@ impl Run {
         })
     }
 
-    /// Remove what the index says to delete, and files the previous release listed that this one
-    /// no longer does. Anything no index ever mentioned (saves, settings, mods) stays.
+    /// Remove what the index says to delete, files the previous release listed that this one
+    /// no longer does, and unlisted files in the folders it declares (see [`retention`]). Anything
+    /// else no index ever mentioned (saves, settings, mods) stays.
     fn prune_stale(&self) -> u64 {
         let mut removed = 0u64;
         let current: std::collections::HashSet<&str> =
@@ -916,14 +971,20 @@ impl Run {
         }
         for relative in doomed {
             let name = relative.to_string_lossy().replace('\\', "/");
-            if current.contains(name.as_str()) {
+            let held = self.held.as_ref().is_some_and(|d| relative.starts_with(d));
+            if held || current.contains(name.as_str()) {
                 continue;
             }
             if fs::remove_file(self.game_dir.join(&relative)).is_ok() {
                 removed += 1;
             }
         }
+        let listed = self.index.files.iter().map(|f| f.path.as_path()).collect();
         removed
+            + self
+                .index
+                .retention
+                .sweep(&self.game_dir, &listed, self.held.as_deref())
     }
 }
 

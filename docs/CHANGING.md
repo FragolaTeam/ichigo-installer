@@ -17,8 +17,8 @@ Written to save discovery work: each recipe lists every place that must change t
 2. Add it to the table test `every_error_has_the_category_its_documentation_promises` and to the table in `docs/CONTRACTS.md` §4.
 3. Check `is_transient()` and the retry loops (`http::retry`, `engine::is_permanent`) decide what to do with it.
 
-**Add a field to `Outcome` (Sophon or Kuro)**
-Update the struct, every place that builds it (`finish` / `plan` paths), `kuro-plan` / `sophon-plan`
+**Add a field to `Outcome` (chunked or indexed)**
+Update the struct, every place that builds it (`finish` / `plan` paths), `indexed-plan` / `chunked-plan`
 output, and `tests/engines_offline.rs` assertions. Both `Outcome`s are public: adding a field is a
 breaking change for struct-literal users, so say so in the report.
 
@@ -30,15 +30,19 @@ skip hashing in a new situation needs a test in that file that proves the skippe
 Own it (`JoinSet` / `progress::AbortOnDrop`), make it stop on cancel, add a row to `docs/EFFECTS.md` §2.
 A `static` also goes in `ALLOWED_STATICS`. A writer of slot files runs under `exclusive::acquire`.
 
-**Add a backend (a new game family)**
+**Add an installation method (a new way of describing a release)**
+Outside this crate: implement `method::Installable`, holding `exclusive::acquire` while writing and
+staging under `layout::DOWNLOADING_DIR`. New games of an existing method need no code: they are job data.
+Inside this crate:
 New top-level module, listed in `BACKENDS` in `build-aux/check-contracts.py` and in the layer diagram
 of `docs/CONTRACTS.md`. It may import only core modules, never another backend. Reuse `download`,
 `journal`, `dirty`, `ledger`, `localfile`, `layout`, `exclusive`; give its job type `new()` +
-`validate()` (see `SophonJob`) and call `validate()` first in every operation.
+`validate()` (see `ChunkedJob`), call `validate()` first in every operation, implement
+`Installable` for `Bound<YourInstaller, YourJob>`, and name it after its behaviour, not its publisher.
 
 **Move code between modules**
-Move, then `pub use` the old path so callers keep compiling, and extend `tests/contracts.rs`
-(`historical_paths_resolve...`). Never move and rename in one step.
+A public path that moves breaks the launcher. Change its imports in the same release, re-record
+`docs/public-api.txt` and say so in the commit. No aliases are left behind (DECISIONS D21).
 
 **Add or change an architecture rule** (`build-aux/check-contracts.py`)
 A rule is a function `check_x(src) -> [messages]` with a one-line docstring, listed in `RULES`, plus
@@ -54,25 +58,26 @@ Add it to `ALLOWED_DEPS` (and to `CRATE_HOMES` if only some modules should use i
 `docs/DECISIONS.md` entry: why it is needed and why std or an existing crate is not enough.
 
 **Bump `ichigo-patcher`**
-Change `rev` in `Cargo.toml` and `Cargo.lock` together; run `check.sh full`. `ldiff` unit tests exercise the patch-application path (cancel between files, cache layout) but there is no known-answer HDiff vector in this repo.
+Change `rev` in `Cargo.toml` and `Cargo.lock` together; run `check.sh full`. `delta` unit tests exercise the patch-application path (cancel between files, cache layout) but there is no known-answer HDiff vector in this repo.
 
 ## Test map
 
 | file | pins |
 | --- | --- |
 | `tests/contracts.rs` | public paths that must keep resolving; invalid jobs fail before any I/O |
-| `tests/engines_offline.rs` | Sophon and Kuro install / second run is free / dirty marker / repair prune (fake CDN) |
+| `tests/engines_offline.rs` | chunked and indexed install / second run is free / dirty marker / repair prune; indexed `url`, `pruneDirs`, `preserve` (fake CDN) |
 | `tests/game_and_progress.rs` | `GameState`, interrupted kind, `CancelToken`, `Reporter` throttle, `Phase` order |
 | `tests/fs_state.rs` | `atomic_write`, flatten/merge, `Marker`, `InstallState` |
 | `tests/archive.rs` | extraction formats, path traversal skipped, cancel, corrupt archives |
 | `tests/hash.rs` | checksum constructors, file hashing, cancel |
 | `tests/extras_releases.rs` | GitHub releases request path, newest stable release, asset url/size/digest |
-| unit tests in `src/` | `layout`, `validate`, `version`, `error`, `dirty`, `journal`, `preload`, `ledger`, `exclusive`, `ldiff`, `sophon/manifest`, `http` |
-| `build-aux/check-contracts.py` | 19 architecture rules (`--list`); `--self-test` proves each can fail |
+| unit tests in `src/` | `layout`, `validate`, `version`, `error`, `dirty`, `journal`, `preload`, `ledger`, `exclusive`, `delta`, `chunked/manifest`, `http` |
+| unit tests in `src/indexed/retention.rs` | which version file text counts as a version |
+| `build-aux/check-contracts.py` | 20 architecture rules (`--list`); `--self-test` proves each can fail |
 
 ## Not covered by any test (extra care, add a test with the change)
 
-Resumable `Range` download and Range-ignoring servers (`download`); Kuro segmented transfers
+Resumable `Range` download and Range-ignoring servers (`download`); indexed segmented transfers
 (files ≥ 32 MiB, `.segs` ledger) and range patching; `extras` install flow (only release resolution is tested); `tests/` have no
 concurrency test beyond `exclusive`'s own.
 

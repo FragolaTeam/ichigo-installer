@@ -7,12 +7,12 @@ decided, the alternative that was rejected, and why. Do not rewrite old entries;
 Rejected: leave constants in the module that "owns" them. Four modules repeated `"downloading"` and
 `".ichigo-preload"` and could drift silently. `check-contracts.py` now forbids the literals elsewhere.
 
-## D2. The pre-download life cycle is its own module (`preload`), not part of `ldiff`
-It is shared by Sophon and LDiff; `ldiff` used to import the Sophon engine for one constant.
-`ldiff::begin_preload` and friends remain as `pub use`.
+## D2. The pre-download life cycle is its own module (`preload`), not part of `delta`
+It is shared by chunked and delta; `delta` used to import the chunked engine for one constant.
+`delta::begin_preload` and friends remain as `pub use`.
 
 ## D3. Backends are siblings; shared helpers go down, not sideways
-`journal`, `kuro` and `ldiff` had imported `sophon` and a since-removed module for small helpers. Helpers moved to
+`journal`, `indexed` and `delta` had imported `chunked` and a since-removed module for small helpers. Helpers moved to
 `layout`, `version`, `localfile`. Rule `layers` enforces it.
 
 ## D4. Job validation uses the weakest rules that rule out nonsense (`validate`)
@@ -71,7 +71,31 @@ The launcher does not need the runtimes, so `steamrt` is gone, with what only it
 is now only `version::compare_versions`. A runtime directory left on disk by an older Ichigo is never touched.
 
 ## D17. One temp-name counter and one file-MD5 loop
-Three `TEMP_ID` statics (ldiff, preload, Sophon cache) became `fsutil::next_temp_id`; three MD5 file loops
-(`hash`, Sophon `file_md5`, LDiff `verify_md5`) became `hash::md5_file_quiet` over one `digest_with`; the
-`hex` / `md5_hex` copies became `hash::md5_hex`. LDiff's repeated temp-path, no-negative and PatchInfo
+Three `TEMP_ID` statics (delta, preload, chunked cache) became `fsutil::next_temp_id`; three MD5 file loops
+(`hash`, chunked `file_md5`, delta `verify_md5`) became `hash::md5_file_quiet` over one `digest_with`; the
+`hex` / `md5_hex` copies became `hash::md5_hex`. delta's repeated temp-path, no-negative and PatchInfo
 code is now `temp_next_to`, `non_negative`, `patch_info`. File names and error messages are unchanged.
+
+## D18. Minimum Rust is 1.89
+`rust-version` in `Cargo.toml` is enforced by cargo and checked by the `msrv` job in CI, which builds with
+exactly that toolchain. Raise both together.
+
+## D19. The file index declares what may be swept and what to leave alone
+Games that also update themselves (some are served as a file index) leave stale paks behind
+and patch a folder of their own. Rather than naming a game in the engine, the index says so
+(`pruneDirs`, `preserve`; `indexed::retention`). Releases that declare neither are unaffected.
+Ported from TwintailTeam/fischl-rs `games/elementa.rs`, except that its repair also deletes every
+unlisted file in the whole game folder: not ported, it would take user files. An entry may also carry
+`url` when its download path is not its file name (content-addressed CDNs).
+
+## D20. Methods are named by behaviour; `Installable` is the common contract
+Modules are `chunked`, `indexed` and `delta`. Entries above were reworded to these names.
+`method::Installable` lets a caller drive any method, including one defined in another crate, so
+`exclusive::acquire` became public. Rejected: a method registry or plugin loading, and publishing
+journal / ledger / dirty markers before an external method needs them.
+
+## D21. No aliases or vendor names, in code or on disk
+Old public paths were removed and the on-disk names changed, without migration code here: the crate
+reads only the current names. An install made with earlier names is re-verified once, files dropped by
+that update are not pruned, and unfinished downloads restart. A caller that must avoid this renames the
+old directories before calling in.

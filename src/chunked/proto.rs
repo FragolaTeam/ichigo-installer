@@ -1,8 +1,8 @@
-//! Sophon manifest wire format (protobuf), written out by hand so the crate needs no `protoc`
-//! and no build script. Field numbers match HoYoverse's published schema.
+//! Chunk manifest wire format (protobuf), written out by hand so the crate needs no `protoc`
+//! and no build script. Field numbers match the publisher's schema.
 
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SophonManifest {
+pub struct WireManifest {
     #[prost(message, repeated, tag = "1")]
     pub files: Vec<ManifestFile>,
 }

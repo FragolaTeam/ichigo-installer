@@ -21,17 +21,17 @@ delete it.
 | `.ichigo-installing` | an install / update / repair is running or died | `game::begin_install` / `finish_install` (caller) |
 | `downloading/`, `patching/`, `repairing/` | unfinished work; presence = game is `Incomplete` | engines; `game::clear_staging` |
 | `.ichigo-version` | version of the files on disk, written last | `game::write_version` |
-| `.ichigo-sophon/<slot>.manifest.zst` | manifest of what the last *successful* Sophon run left | `sophon::engine::finish` |
-| `.ichigo-kuro/index.json` | same for Kuro | `kuro::finish` |
+| `.ichigo-chunked/<slot>.manifest.zst` | manifest of what the last *successful* chunked run left | `chunked::engine::finish` |
+| `.ichigo-indexed/index.json` | same for the indexed method | `indexed::finish` |
 | `downloading/journal-<slot>` | files verified in the current (maybe interrupted) run; header = `<action>:<manifest id>` | `journal.rs` |
-| `.ichigo-sophon/<slot>.dirty`, `.ichigo-kuro/index.dirty` | an install/repair is overwriting files in place; content = the release it heads to (`*` = several); while present the stored manifest is a shortcut only for that same release | `dirty.rs` |
-| `<file>.part`, `<file>.segs` | resumable transfer, segment ledger | `download`, `kuro::segments` |
-| `.ichigo-preload/<slot>/READY` | Sophon pre-download of one slot is complete (content = manifest id) | `sophon::engine` |
-| `.ichigo-preload/target-version`, `complete-version` | game-level pre-download life cycle | `preload::begin_preload` / `mark_preload_complete` / `clear_preload_cache` (re-exported by `ldiff`) |
-| `.ichigo-preload/ldiff/manifest-<md5(url)>.pb`, `<id>-<off>-<len>.hdiff` | cached LDiff manifest and patch ranges | `ldiff` |
+| `.ichigo-chunked/<slot>.dirty`, `.ichigo-indexed/index.dirty` | an install/repair is overwriting files in place; content = the release it heads to (`*` = several); while present the stored manifest is a shortcut only for that same release | `dirty.rs` |
+| `<file>.part`, `<file>.segs` | resumable transfer, segment ledger | `download`, `indexed::segments` |
+| `.ichigo-preload/<slot>/READY` | chunked pre-download of one slot is complete (content = manifest id) | `chunked::engine` |
+| `.ichigo-preload/target-version`, `complete-version` | game-level pre-download life cycle | `preload::begin_preload` / `mark_preload_complete` / `clear_preload_cache` (re-exported by `delta`) |
+| `.ichigo-preload/delta/manifest-<md5(url)>.pb`, `<id>-<off>-<len>.hdiff` | cached delta manifest and patch ranges | `delta` |
 | `<extras>/.ichigo-extra-<id>` | extra package installed (content = release tag) | `extras` |
 
-Rule that holds everywhere (INSTALLER.md rule 1): **the "ready" marker is written last and removed
+Rule that holds everywhere: **the "ready" marker is written last and removed
 first**.
 
 ## 1. Game directory — `game::GameState`
@@ -56,7 +56,7 @@ first**.
 ## 2. Marker-based readiness — `state::InstallState`
 
 `NotInstalled → Incomplete → Ready{version?}`, derived by `state_of(dir, marker)`: marker file ⇒
-`Ready`; any entry in the directory ⇒ `Incomplete`; else `NotInstalled`. Used by extras. Legacy `ok` markers read as `Ready{None}`. Tests: `tests/fs_state.rs`.
+`Ready`; any entry in the directory ⇒ `Incomplete`; else `NotInstalled`. Used by extras. Markers holding only `ok` read as `Ready{None}`. Tests: `tests/fs_state.rs`.
 
 Note for extras: the destination is shared with other files, so `state_of` there can only answer
 `Ready` or `Incomplete`; callers use `installed_version`, never `NotInstalled`.
@@ -67,7 +67,7 @@ Note for extras: the destination is shared with other files, so `state_of` there
   flag: **a flag that is not reset between jobs makes the next job start cancelled**. That is the
   caller's contract.
 * `Phase`: `Resolving → Downloading → Verifying → Extracting → Patching → Finalizing`. The order is
-  documented, **not enforced**: each engine decides which phase it reports, and Sophon/Kuro derive
+  documented, **not enforced**: each engine decides which phase it reports, and chunked/indexed derive
   it from counters (see §6). `is_critical()` = `Finalizing` only: `Patching` honours cancel between
   files (P4a), so it is no longer a point of no return.
 * `Reporter`: `report` is throttled (100 ms) and `report_now` is not, with **one shared timestamp
@@ -102,7 +102,7 @@ Note for extras: the destination is shared with other files, so `state_of` there
 The Steam Linux Runtime manager (`steamrt`) was removed (DECISIONS D16); section numbers are kept so
 references to §6 and later stay valid.
 
-## 6. Sophon engine — `sophon::engine::Run` (the big one)
+## 6. chunked engine — `chunked::engine::Run` (the big one)
 
 State is `Action` × run stage, held in about fifteen atomics. Stages:
 
@@ -150,8 +150,8 @@ Resolved by this change:
 * **P5 – duplicated machinery.** `ledger.rs::FailureLedger` is the one implementation of the
   terminal-state rules (`record`, `should_stop`, `settle`); both engines use it, so the precedence
   *cancel > fatal > piece failures* cannot drift. `journal.rs` holds the `Journal` both engines share.
-* **P6 – repair pruned differently.** Sophon `Repair` now prunes what the previous stored manifest
-  listed and the new one does not, like Kuro (`prune_stale` reads the stored manifest itself).
+* **P6 – repair pruned differently.** chunked `Repair` now prunes what the previous stored manifest
+  listed and the new one does not, like indexed (`prune_stale` reads the stored manifest itself).
 
 Still true:
 
@@ -159,9 +159,9 @@ Still true:
 * Preload changes the meaning of `done` / `progress_total` halfway (verify the whole manifest, then
   count only missing bytes). Correct, but it is a sub-state with no name.
 
-Tests: `tests/engines_offline.rs` (in-process CDN): install, free second run, `dirty` shortcut, repair prune; `ledger.rs` and `journal.rs` unit tests. `sophon-plan` is the manual oracle.
+Tests: `tests/engines_offline.rs` (in-process CDN): install, free second run, `dirty` shortcut, repair prune; `ledger.rs` and `journal.rs` unit tests. `chunked-plan` is the manual oracle.
 
-## 7. Kuro engine — `kuro::Run` and `kuro::segments`
+## 7. indexed engine — `indexed::Run` and `indexed::segments`
 
 Per file: `trusted? → ranged patch (inspect regions → fetch only differing) → whole-file hash →
 segmented download (≥ 32 MiB) → sequential download`. Each step either finishes the file or returns
@@ -177,10 +177,16 @@ Latches and ledgers:
   whole-file md5, which restarts the file once from scratch (`fresh_attempt`).
 * Hash phase: `to_hash` / `hashed` give the tail of an install its own progress; at most 3 hashes run
   at once.
-* The `fetching` counter drives the phase here too, but hashing is counted separately, so Kuro never
-  had the Sophon flicker.
-* Same `dirty` protocol as Sophon (`.ichigo-kuro/index.dirty`) and the same `FailureLedger`.
-* Tests: `tests/engines_offline.rs::kuro_*`.
+* The `fetching` counter drives the phase here too, but hashing is counted separately, so indexed never
+  had the chunked flicker.
+* Same `dirty` protocol as chunked (`.ichigo-indexed/index.dirty`) and the same `FailureLedger`.
+* Retention, only when the index declares it (`indexed::retention`, D19). `held` is decided once, before
+  anything is written: the version file in `preserve.versionFile` is a dotted number newer than
+  `preserve.version`. While held, nothing under `preserve.dir` is fetched, verified or removed. On
+  success, unlisted files in `pruneDirs` are removed (symlinks neither followed nor removed). A stored
+  index does not vouch for files in a folder the game has since rewritten. Deleting the version file
+  and repairing restores the release's copy.
+* Tests: `tests/engines_offline.rs::indexed_*`.
 
 ## 8. Pre-download life cycle — four markers, one machine
 
@@ -192,17 +198,17 @@ Latches and ledgers:
 ```
 
 Encoded in: `target-version`, `complete-version`, the per-slot `READY`, and the presence of cached chunks
-and `.hdiff` ranges. **Sophon `finish` removes only its slot's cache** and tries to remove
+and `.hdiff` ranges. **chunked `finish` removes only its slot's cache** and tries to remove
 `.ichigo-preload/` (which fails silently while the two game-level markers are there), so
 `has_cached_preload` stays true after an update until the *caller* calls `clear_preload_cache`. That
 call is an unwritten contract between this crate and the launcher.
 
-* **P3 (done)** – `ldiff::preload_status(game_dir, installed_version) -> PreloadStatus` =
+* **P3 (done)** – `delta::preload_status(game_dir, installed_version) -> PreloadStatus` =
   `NotStarted | InProgress{target} | Ready{target} | Stale{target}` (`Stale` = installed ≥ target, the
   cache can never be applied: clear it). The launcher no longer has to reason about four files.
-* Tests: `ldiff::tests` (life cycle, cache completeness, resume of the same version).
+* Tests: `delta::tests` (life cycle, cache completeness, resume of the same version).
 
-## 9. LDiff application — `ldiff::apply_cached_manifest_with`
+## 9. delta application — `delta::apply_cached_manifest_with`
 
 Per file the state is "which of source / target is on disk": `target matches (size + md5) → skip` is
 what makes an interrupted run resumable; otherwise `verify source → apply_hdiff → size → md5 →
@@ -215,7 +221,7 @@ after every patch succeeded.
 * **P4b (done)** – `apply_manifest` and `apply_cached_manifest_with` shared a pipeline that had
   drifted. Both now call `patch_one` (source check → patch/copy → size → md5 → atomic rename),
   `already_applied` (resume skip) and `apply_deletions`; the bundle variant gains new-file entries
-  and resume-skip. Tests: `ldiff::tests` (new-file + re-run, cancel between files).
+  and resume-skip. Tests: `delta::tests` (new-file + re-run, cancel between files).
 
 ## 10. Extras — `extras::ExtrasManager`
 
@@ -245,10 +251,10 @@ Each stage was delivered as its own patch, so a compiler complaint could be bise
 
 | stage | ids | files | behaviour change |
 | --- | --- | --- | --- |
-| 0 | F1–F4 | `extras.rs`, `http.rs`, `kuro/*` | stale `.part` removed instead of the installed extra; `get_text` cancels at once; one constant for the Range signal |
-| 1 | P8, P3, P1 | `game.rs`, `ldiff.rs`, `sophon/engine.rs` | additive APIs (`interrupted_kind`, `preload_status`); phase no longer flickers while applying a cached pre-download |
-| 2 | P2, P6 | `dirty.rs` (new), both engines | stored manifest not trusted after an interrupted update to another release; Sophon repair prunes |
-| 3 | P4a, P4b | `ldiff.rs`, `progress.rs` | Pause works between patched files; `Phase::Patching` no longer critical; `apply_manifest` supports new files |
+| 0 | F1–F4 | `extras.rs`, `http.rs`, `indexed/*` | stale `.part` removed instead of the installed extra; `get_text` cancels at once; one constant for the Range signal |
+| 1 | P8, P3, P1 | `game.rs`, `delta.rs`, `chunked/engine.rs` | additive APIs (`interrupted_kind`, `preload_status`); phase no longer flickers while applying a cached pre-download |
+| 2 | P2, P6 | `dirty.rs` (new), both engines | stored manifest not trusted after an interrupted update to another release; chunked repair prunes |
+| 3 | P4a, P4b | `delta.rs`, `progress.rs` | Pause works between patched files; `Phase::Patching` no longer critical; `apply_manifest` supports new files |
 | 4 | P5 | `ledger.rs`, `journal.rs` (new), both engines | none (refactor) |
 | 5 | P11 | `tests/engines_offline.rs` | tests only |
 

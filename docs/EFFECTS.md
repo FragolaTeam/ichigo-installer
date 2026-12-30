@@ -18,8 +18,8 @@ depend on whom). `build-aux/check-contracts.py` enforces rules `ambient-state` a
 
 | effect | scope | stopped by | status |
 | --- | --- | --- | --- |
-| progress ticker, Sophon and Kuro engines | one operation | `AbortOnDrop` held by `execute` | **fixed**: it used to be aborted by hand after `process_all`, so dropping the operation's future left it reporting forever |
-| progress ticker, LDiff download | one operation | `AbortOnDrop` | ok; the guard is now the shared `progress::AbortOnDrop` |
+| progress ticker, chunked and indexed engines | one operation | `AbortOnDrop` held by `execute` | **fixed**: it used to be aborted by hand after `process_all`, so dropping the operation's future left it reporting forever |
+| progress ticker, delta download | one operation | `AbortOnDrop` | ok; the guard is now the shared `progress::AbortOnDrop` |
 | per-file / per-chunk tasks (`JoinSet`) | one operation | dropped with the set (aborts) or drained | ok |
 | `spawn_blocking` hashing and writes | one chunk / file | finish by themselves, poll `CancelToken` | known limit, see §3 |
 | two operations on the same slot | `(game dir, slot)` | `exclusive::acquire`, queued, cancellable | **fixed**: they used to interleave writes to the same journal, dirty marker and staging files. `plan` does not take it; other slots of the same game still run in parallel |

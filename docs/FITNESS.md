@@ -1,6 +1,6 @@
 # Architecture fitness functions
 
-`python3 build-aux/check-contracts.py` runs 19 rules in about 0.1 s with only Python's standard
+`python3 build-aux/check-contracts.py` runs 20 rules in about 0.1 s with only Python's standard
 library: no cargo, no network, no generated state. CI and `build-aux/check.sh` (every lane) run it
 and its `--self-test`, which injects one violation per rule and fails if any rule stays silent.
 Every message names the file and line, the rule, and the fix.
@@ -27,6 +27,7 @@ Every message names the file and line, the rule, and the fix.
 | `module_docs` | every `src` file says what it owns | add `//!` |
 | `file_size` | big files do not grow (600 lines; recorded exceptions only shrink) | split, or record why |
 | `agent_entry` | `AGENTS.md` exists, stays short, links the validation command and docs | keep it ≤ 100 lines |
+| `vendor_neutral` | code, tests and docs name behaviour, never publishers | rename |
 | `doc_links` | repo paths cited in the agent docs exist | fix the doc or the path |
 
 ## What is deliberately not automated

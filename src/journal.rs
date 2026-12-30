@@ -1,5 +1,5 @@
 //! Append-only list of files verified during the current (possibly interrupted) operation, so a
-//! resumed run does not hash them again. Shared by the Sophon and Kuro engines.
+//! resumed run does not hash them again. Shared by the chunked and indexed engines.
 //!
 //! The first line is a header naming the operation and release (`install:<manifest id>`); a journal
 //! with any other header belongs to a different run and is discarded.

@@ -13,7 +13,7 @@ const TEXT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_ATTEMPTS: u32 = 4;
 
 /// Text of the error a `Range` request produces when the server answers 200 with the whole body.
-/// The Kuro engine switches to sequential downloads when it sees it ([`is_range_ignored`]); the
+/// The indexed engine switches to sequential downloads when it sees it ([`is_range_ignored`]); the
 /// producer and the consumer share this constant so rewording one cannot silently disable the other.
 pub(crate) const RANGE_IGNORED: &str = "the server ignores Range requests";
 

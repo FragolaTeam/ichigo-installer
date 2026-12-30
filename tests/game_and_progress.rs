@@ -7,9 +7,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ichigo_installer::game::{
-    INSTALLING_MARKER, InterruptedKind, Unfinished, begin_install, clear_staging, finish_install,
-    inspect, installed_version, interrupted_kind, unfinished_work, write_version,
+    InterruptedKind, Unfinished, begin_install, clear_staging, finish_install, inspect,
+    installed_version, interrupted_kind, unfinished_work, write_version,
 };
+use ichigo_installer::layout::INSTALLING_MARKER;
 use ichigo_installer::{
     CancelToken, GameState, InstallError, JobContext, PatchStep, Phase, Progress, Reporter,
 };

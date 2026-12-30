@@ -3,8 +3,7 @@
 //!
 //! Before this module existed the same literals (`"downloading"`, `".ichigo-preload"`,
 //! `"target-version"`...) were repeated in four modules and could drift apart silently. They now
-//! live here, once; the modules that own a name (`game`, `sophon`, `kuro`) re-export it
-//! under the path they always had, so no caller changes.
+//! live here, once; the modules that own a name (`game`, `chunked`, `indexed`) use it from here.
 //!
 //! **Changing a value here changes what existing installs look like on disk.** Treat it as a
 //! format migration: old launchers will not recognise the new name, and the state machine in
@@ -38,14 +37,18 @@ pub const STAGING_DIRS: [&str; 3] = [DOWNLOADING_DIR, PATCHING_DIR, REPAIRING_DI
 
 // ---- stored manifests, markers and journals ---------------------------------------------------
 
-/// Copy of the last successful Sophon manifest, one `<slot>.manifest.zst` per slot.
-pub const SOPHON_STORED_DIR: &str = ".ichigo-sophon";
-/// Copy of the last successful Kuro index (`index.json`).
-pub const KURO_STORED_DIR: &str = ".ichigo-kuro";
+/// Copy of the last successful chunk manifest, one `<slot>.manifest.zst` per slot.
+pub const CHUNKED_STORED_DIR: &str = ".ichigo-chunked";
+/// Copy of the last successful file index (`index.json`).
+pub const INDEXED_STORED_DIR: &str = ".ichigo-indexed";
 /// `<slot><DIRTY_SUFFIX>` next to a stored manifest: files are being overwritten in place.
 pub const DIRTY_SUFFIX: &str = ".dirty";
 /// `<DOWNLOADING_DIR>/<JOURNAL_PREFIX><slot>`: files verified in the current run.
 pub const JOURNAL_PREFIX: &str = "journal-";
+/// Journal slot and writer-lock name of the file-index method.
+pub const INDEXED_JOURNAL_SLOT: &str = "indexed";
+/// First word of the header of a segment ledger (`.segs`).
+pub const SEGMENT_LEDGER_TAG: &str = "ichigo-segments";
 /// `<extras dir>/<EXTRA_MARKER_PREFIX><id>`: an extra package is installed.
 pub const EXTRA_MARKER_PREFIX: &str = ".ichigo-extra-";
 
@@ -53,28 +56,28 @@ pub const EXTRA_MARKER_PREFIX: &str = ".ichigo-extra-";
 
 /// Root of everything a pre-download stores; deleting it is always safe.
 pub const PRELOAD_DIR: &str = ".ichigo-preload";
-/// `<PRELOAD_DIR>/<slot>/READY`: the Sophon pre-download of that slot is complete.
+/// `<PRELOAD_DIR>/<slot>/READY`: the chunk pre-download of that slot is complete.
 pub const PRELOAD_READY: &str = "READY";
 /// `<PRELOAD_DIR>/target-version`: version a pre-download was started for.
 pub const PRELOAD_TARGET_VERSION: &str = "target-version";
 /// `<PRELOAD_DIR>/complete-version`: version whose pre-download finished (written last).
 pub const PRELOAD_COMPLETE_VERSION: &str = "complete-version";
-/// `<PRELOAD_DIR>/ldiff`: cached LDiff manifests and patch ranges.
-pub const PRELOAD_LDIFF_DIR: &str = "ldiff";
+/// `<PRELOAD_DIR>/delta`: cached delta manifests and patch ranges.
+pub const PRELOAD_DELTA_DIR: &str = "delta";
 
 /// `<game>/.ichigo-preload`.
 pub fn preload_root(game_dir: &Path) -> PathBuf {
     game_dir.join(PRELOAD_DIR)
 }
 
-/// `<game>/.ichigo-preload/<safe slot>`: Sophon's cached chunks for one slot.
+/// `<game>/.ichigo-preload/<safe slot>`: cached chunks for one slot.
 pub fn preload_slot_dir(game_dir: &Path, slot: &str) -> PathBuf {
     preload_root(game_dir).join(safe_slot(slot))
 }
 
-/// `<game>/.ichigo-preload/ldiff`.
-pub fn ldiff_cache_dir(game_dir: &Path) -> PathBuf {
-    preload_root(game_dir).join(PRELOAD_LDIFF_DIR)
+/// `<game>/.ichigo-preload/delta`.
+pub fn delta_cache_dir(game_dir: &Path) -> PathBuf {
+    preload_root(game_dir).join(PRELOAD_DELTA_DIR)
 }
 
 // ---- path safety ------------------------------------------------------------------------------
@@ -100,7 +103,7 @@ pub fn safe_slot(slot: &str) -> String {
 /// A path taken from remote data (a manifest, an index) that is safe to join onto a directory:
 /// non-empty, no line break or NUL, and made only of normal components (no `..`, no root, no `.`).
 ///
-/// `what` completes the error message (`"unsafe {what}: {name:?}"`), e.g. `"path in LDiff
+/// `what` completes the error message (`"unsafe {what}: {name:?}"`), e.g. `"path in delta
 /// manifest"`, so each caller keeps naming its own source of data.
 pub fn safe_relative(name: &str, what: &str) -> Result<PathBuf> {
     let path = Path::new(name);
@@ -129,8 +132,8 @@ mod tests {
         assert_eq!(VERSION_FILE, ".ichigo-version");
         assert_eq!(CONFIG_INI, "config.ini");
         assert_eq!(STAGING_DIRS, ["downloading", "patching", "repairing"]);
-        assert_eq!(SOPHON_STORED_DIR, ".ichigo-sophon");
-        assert_eq!(KURO_STORED_DIR, ".ichigo-kuro");
+        assert_eq!(CHUNKED_STORED_DIR, ".ichigo-chunked");
+        assert_eq!(INDEXED_STORED_DIR, ".ichigo-indexed");
         assert_eq!(DIRTY_SUFFIX, ".dirty");
         assert_eq!(JOURNAL_PREFIX, "journal-");
         assert_eq!(EXTRA_MARKER_PREFIX, ".ichigo-extra-");
@@ -138,7 +141,9 @@ mod tests {
         assert_eq!(PRELOAD_READY, "READY");
         assert_eq!(PRELOAD_TARGET_VERSION, "target-version");
         assert_eq!(PRELOAD_COMPLETE_VERSION, "complete-version");
-        assert_eq!(PRELOAD_LDIFF_DIR, "ldiff");
+        assert_eq!(PRELOAD_DELTA_DIR, "delta");
+        assert_eq!(INDEXED_JOURNAL_SLOT, "indexed");
+        assert_eq!(SEGMENT_LEDGER_TAG, "ichigo-segments");
     }
 
     #[test]
@@ -149,7 +154,7 @@ mod tests {
             preload_slot_dir(game, "en us"),
             Path::new("/g/.ichigo-preload/en_us")
         );
-        assert_eq!(ldiff_cache_dir(game), Path::new("/g/.ichigo-preload/ldiff"));
+        assert_eq!(delta_cache_dir(game), Path::new("/g/.ichigo-preload/delta"));
     }
 
     #[test]

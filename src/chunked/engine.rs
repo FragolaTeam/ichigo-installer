@@ -1,8 +1,8 @@
-//! The Sophon engine: install, update, repair and pre-download of HoYoverse games.
+//! The chunked engine: install, update, repair and pre-download from a chunk manifest.
 //!
 //! # One idea
 //!
-//! A Sophon manifest describes every file as a list of *chunks*: fixed regions of the final file,
+//! A chunk manifest describes every file as a list of *chunks*: fixed regions of the final file,
 //! each stored on the CDN as a separate zstd blob and each with the md5 of its decompressed data.
 //! So "what do I still need?" is a question the manifest can answer by itself:
 //!
@@ -40,13 +40,14 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use super::local;
-use super::manifest::{self, Chunk, FileEntry, Manifest, safe_slot};
+use super::manifest::{self, Chunk, FileEntry, Manifest};
 use crate::error::{InstallError, IoContext, Result};
 use crate::fsutil::{ensure_free_space, remove_dir_if_exists};
 use crate::http::{Http, sleep_unless_cancelled};
 use crate::journal::Journal;
-use crate::layout;
+use crate::layout::{self, safe_slot};
 use crate::ledger::{FailureLedger, Settled};
+use crate::method::{Bound, ExecuteFuture, Installable, Operation, Summary, unsupported};
 use crate::progress::{AbortOnDrop, JobContext, Phase, Progress, SpeedMeter};
 
 /// Files inspected or written at the same time (bounds open files and hashing threads).
@@ -61,8 +62,6 @@ const CHUNK_ATTEMPTS: u32 = 3;
 /// thousands more (typically the network is simply down).
 const MAX_CHUNK_FAILURES: usize = 8;
 const DISK_MARGIN: u64 = 64 * 1024 * 1024;
-pub const WORK_DIR: &str = layout::DOWNLOADING_DIR;
-pub const PRELOAD_DIR: &str = layout::PRELOAD_DIR;
 const PRELOAD_READY: &str = layout::PRELOAD_READY;
 
 type RecoveredChunk = (usize, Vec<u8>);
@@ -70,7 +69,7 @@ type ChunkInspection = (Vec<bool>, Vec<RecoveredChunk>);
 
 /// One downloadable piece of a game: the game data, or one voice pack.
 #[derive(Debug, Clone)]
-pub struct SophonJob {
+pub struct ChunkedJob {
     /// Stable name (`game`, `en-us`): keys the stored manifest, journal and pre-download cache.
     pub slot: String,
     pub manifest_url: String,
@@ -78,7 +77,7 @@ pub struct SophonJob {
     pub chunk_base: String,
 }
 
-impl SophonJob {
+impl ChunkedJob {
     /// Same as the struct literal; kept so callers do not break when fields are added.
     pub fn new(
         slot: impl Into<String>,
@@ -92,7 +91,7 @@ impl SophonJob {
         }
     }
 
-    /// Checks the job without touching the network or the disk. Every [`SophonInstaller`]
+    /// Checks the job without touching the network or the disk. Every [`ChunkedInstaller`]
     /// operation calls it first and returns [`InstallError::InvalidData`] on failure.
     pub fn validate(&self) -> Result<()> {
         crate::validate::slot(&self.slot)?;
@@ -101,30 +100,7 @@ impl SophonJob {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Install,
-    Repair,
-    Preload,
-    Plan,
-}
-
-impl Action {
-    fn writes_game(self) -> bool {
-        matches!(self, Self::Install | Self::Repair)
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Install => "install",
-            Self::Repair => "repair",
-            Self::Preload => "preload",
-            Self::Plan => "plan",
-        }
-    }
-}
-
-/// What an operation did (or, for [`SophonInstaller::plan`], would have to do).
+/// What an operation did (or, for [`ChunkedInstaller::plan`], would have to do).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outcome {
     pub files: u64,
@@ -147,11 +123,11 @@ pub struct Outcome {
 }
 
 #[derive(Debug, Clone)]
-pub struct SophonInstaller {
+pub struct ChunkedInstaller {
     http: Http,
 }
 
-impl SophonInstaller {
+impl ChunkedInstaller {
     pub fn new(http: Http) -> Self {
         Self { http }
     }
@@ -160,20 +136,20 @@ impl SophonInstaller {
     pub async fn install(
         &self,
         game_dir: &Path,
-        job: &SophonJob,
+        job: &ChunkedJob,
         ctx: &JobContext,
     ) -> Result<Outcome> {
-        self.run(Action::Install, game_dir, job, ctx).await
+        self.run(Operation::Install, game_dir, job, ctx).await
     }
 
     /// Verify every byte against the manifest and fix what differs.
     pub async fn repair(
         &self,
         game_dir: &Path,
-        job: &SophonJob,
+        job: &ChunkedJob,
         ctx: &JobContext,
     ) -> Result<Outcome> {
-        self.run(Action::Repair, game_dir, job, ctx).await
+        self.run(Operation::Repair, game_dir, job, ctx).await
     }
 
     /// Download the chunks an update will need into a cache next to the game, without touching the
@@ -181,20 +157,20 @@ impl SophonInstaller {
     pub async fn preload(
         &self,
         game_dir: &Path,
-        job: &SophonJob,
+        job: &ChunkedJob,
         ctx: &JobContext,
     ) -> Result<Outcome> {
-        self.run(Action::Preload, game_dir, job, ctx).await
+        self.run(Operation::Preload, game_dir, job, ctx).await
     }
 
     /// Read-only: what would [`install`](Self::install) have to download?
     pub async fn plan(
         &self,
         game_dir: &Path,
-        job: &SophonJob,
+        job: &ChunkedJob,
         ctx: &JobContext,
     ) -> Result<Outcome> {
-        self.run(Action::Plan, game_dir, job, ctx).await
+        self.run(Operation::Plan, game_dir, job, ctx).await
     }
 
     /// Manifest id of a completed pre-download for `slot`, if there is one.
@@ -206,23 +182,23 @@ impl SophonInstaller {
 
     async fn run(
         &self,
-        action: Action,
+        action: Operation,
         game_dir: &Path,
-        job: &SophonJob,
+        job: &ChunkedJob,
         ctx: &JobContext,
     ) -> Result<Outcome> {
         ctx.cancel.check()?;
         job.validate()?;
         // One writer per slot: an install and a pre-download of the same slot share its journal,
         // dirty marker and staging files. Read-only plans do not write, so they do not wait.
-        let _exclusive = if action == Action::Plan {
+        let _exclusive = if action == Operation::Plan {
             None
         } else {
             Some(crate::exclusive::acquire(game_dir, &safe_slot(&job.slot), &ctx.cancel).await?)
         };
         let manifest = manifest::fetch(&self.http, &job.manifest_url, ctx).await?;
         tracing::info!(
-            "[sophon] {} {}: {} files, {} total manifest chunks (local diff not checked yet), manifest {}",
+            "[chunked] {} {}: {} files, {} total manifest chunks (local diff not checked yet), manifest {}",
             action.name(),
             job.slot,
             manifest.files.len(),
@@ -241,15 +217,53 @@ impl SophonInstaller {
     }
 }
 
+impl From<Outcome> for Summary {
+    fn from(o: Outcome) -> Self {
+        Self {
+            files: o.files,
+            bytes_total: o.bytes_total,
+            bytes_missing: o.bytes_missing,
+            bytes_fetched: o.bytes_fetched,
+            files_pruned: o.files_pruned,
+        }
+    }
+}
+
+impl Installable for Bound<ChunkedInstaller, ChunkedJob> {
+    fn operations(&self) -> &'static [Operation] {
+        &[
+            Operation::Install,
+            Operation::Repair,
+            Operation::Preload,
+            Operation::Plan,
+        ]
+    }
+
+    fn execute<'a>(
+        &'a self,
+        operation: Operation,
+        game_dir: &'a Path,
+        ctx: &'a JobContext,
+    ) -> ExecuteFuture<'a> {
+        Box::pin(async move {
+            if !self.supports(operation) {
+                return Err(unsupported(operation));
+            }
+            let run = self.installer.run(operation, game_dir, &self.job, ctx);
+            run.await.map(Summary::from)
+        })
+    }
+}
+
 fn preload_dir(game_dir: &Path, slot: &str) -> PathBuf {
     layout::preload_slot_dir(game_dir, slot)
 }
 
 struct Run {
-    action: Action,
+    action: Operation,
     http: Http,
     game_dir: PathBuf,
-    job: SophonJob,
+    job: ChunkedJob,
     manifest: Manifest,
     /// Manifest of what the last successful operation left on disk.
     stored: Option<(Manifest, HashMap<String, usize>)>,
@@ -280,10 +294,10 @@ struct Run {
 
 impl Run {
     fn new(
-        action: Action,
+        action: Operation,
         http: Http,
         game_dir: &Path,
-        job: &SophonJob,
+        job: &ChunkedJob,
         manifest: Manifest,
         ctx: JobContext,
     ) -> Result<Self> {
@@ -291,13 +305,13 @@ impl Run {
             fs::create_dir_all(game_dir).context(|| format!("creating {}", game_dir.display()))?;
         }
         // Repair must not take anyone's word for what is on disk.
-        let stored = (action != Action::Repair)
+        let stored = (action != Operation::Repair)
             .then(|| Manifest::load_stored(game_dir, &job.slot))
             .flatten()
             // An interrupted update to another release leaves the disk out of step with it.
             .filter(|_| {
                 crate::dirty::allows_trust(
-                    &game_dir.join(manifest::STORED_DIR),
+                    &game_dir.join(layout::CHUNKED_STORED_DIR),
                     &safe_slot(&job.slot),
                     &manifest.id,
                 )
@@ -313,14 +327,18 @@ impl Run {
             });
         if action.writes_game() {
             crate::dirty::begin(
-                &game_dir.join(manifest::STORED_DIR),
+                &game_dir.join(layout::CHUNKED_STORED_DIR),
                 &safe_slot(&job.slot),
                 &manifest.id,
             )?;
         }
         let journal = if action.writes_game() {
             let header = format!("{}:{}", action.name(), manifest.id);
-            Some(Journal::open(&game_dir.join(WORK_DIR), &job.slot, &header)?)
+            Some(Journal::open(
+                &game_dir.join(layout::DOWNLOADING_DIR),
+                &job.slot,
+                &header,
+            )?)
         } else {
             None
         };
@@ -375,7 +393,7 @@ impl Run {
                 fs::create_dir_all(&path).context(|| format!("creating {}", path.display()))?;
             }
         }
-        if self.action == Action::Preload {
+        if self.action == Operation::Preload {
             let cache = self.cache_dir();
             fs::create_dir_all(&cache).context(|| format!("creating {}", cache.display()))?;
             // A cache that was complete for another manifest is not complete for this one.
@@ -383,8 +401,8 @@ impl Run {
         }
 
         // Dropped with this function, so the ticker also dies if the caller drops the operation.
-        let _ticker =
-            (self.action != Action::Plan).then(|| AbortOnDrop(tokio::spawn(self.clone().tick())));
+        let _ticker = (self.action != Operation::Plan)
+            .then(|| AbortOnDrop(tokio::spawn(self.clone().tick())));
         let result = self.clone().process_all().await;
 
         result?;
@@ -431,7 +449,7 @@ impl Run {
     }
 
     async fn process_all(self: Arc<Self>) -> Result<()> {
-        if self.action == Action::Preload {
+        if self.action == Operation::Preload {
             self.inspect_preload_target().await?;
         }
         let file_sem = Arc::new(Semaphore::new(FILES_IN_FLIGHT));
@@ -483,7 +501,7 @@ impl Run {
     /// actual missing-byte total and lets the download pass reuse the hash results.
     async fn inspect_preload_target(self: &Arc<Self>) -> Result<()> {
         let file_sem = Arc::new(Semaphore::new(PRELOAD_FILES_IN_FLIGHT));
-        // The previous installed manifest is also a content index: an unchanged Sophon chunk
+        // The previous installed manifest is also a content index: an unchanged chunk
         // may have moved to another file or offset in the update manifest.
         let mut candidates: HashMap<(String, u64), Vec<(PathBuf, Chunk)>> = HashMap::new();
         if let Some((old_manifest, _)) = &self.stored {
@@ -626,7 +644,7 @@ impl Run {
             speed: 0,
         });
         tracing::info!(
-            "[sophon] preload {}: {} chunks already present, {} missing; {:.2} GiB to download",
+            "[chunked] preload {}: {} chunks already present, {} missing; {:.2} GiB to download",
             self.job.slot,
             reused_chunks,
             missing_chunks,
@@ -638,7 +656,7 @@ impl Run {
     /// File-level errors end up here: chunk problems are counted, disk problems are fatal.
     fn record(&self, error: InstallError) {
         self.ledger
-            .record(error, format_args!("[sophon] {}", self.job.slot));
+            .record(error, format_args!("[chunked] {}", self.job.slot));
     }
 
     fn trusted(&self, entry: &FileEntry) -> bool {
@@ -665,7 +683,7 @@ impl Run {
                 .map(|m| m.len() == entry.size)
                 .unwrap_or(false)
         {
-            if self.action != Action::Preload {
+            if self.action != Operation::Preload {
                 self.done.fetch_add(compressed, Ordering::Relaxed);
                 self.files_trusted.fetch_add(1, Ordering::Relaxed);
             }
@@ -684,7 +702,7 @@ impl Run {
             None
         };
 
-        let known_ok = if self.action == Action::Preload {
+        let known_ok = if self.action == Operation::Preload {
             self.preload_inspection
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
@@ -716,7 +734,7 @@ impl Run {
             .filter(|(_, ok)| !**ok)
             .map(|(i, _)| i)
             .collect();
-        if self.action != Action::Preload {
+        if self.action != Operation::Preload {
             self.chunks_reused
                 .fetch_add((known_ok.len() - missing.len()) as u64, Ordering::Relaxed);
             self.chunks_missing
@@ -730,7 +748,7 @@ impl Run {
             );
         }
 
-        if self.action == Action::Plan {
+        if self.action == Operation::Plan {
             return Ok(());
         }
 
@@ -819,7 +837,7 @@ impl Run {
                 Err(error) if is_permanent(&error) => return Err(error),
                 Err(error) => {
                     tracing::debug!(
-                        "[sophon] chunk {} attempt {attempt}/{CHUNK_ATTEMPTS}: {error}",
+                        "[chunked] chunk {} attempt {attempt}/{CHUNK_ATTEMPTS}: {error}",
                         chunk.name
                     );
                     last = Some(error);
@@ -951,7 +969,7 @@ impl Run {
     }
 
     async fn write_cache(&self, path: &Path, bytes: &[u8]) -> Result<()> {
-        // The same Sophon chunk can be referenced by multiple files. Those files are
+        // The same chunk can be referenced by multiple files. Those files are
         // processed concurrently, so a shared `<chunk>.part` name races: one writer can
         // rename it while another is still writing it. Give every writer its own sibling
         // temporary file, then atomically publish the verified content-addressed entry.
@@ -985,17 +1003,17 @@ impl Run {
         });
         let mut pruned = 0u64;
         match self.action {
-            Action::Install | Action::Repair => {
+            Operation::Install | Operation::Repair => {
                 pruned = self.prune_stale();
                 self.manifest.store(&self.game_dir, &self.job.slot)?;
                 crate::dirty::end(
-                    &self.game_dir.join(manifest::STORED_DIR),
+                    &self.game_dir.join(layout::CHUNKED_STORED_DIR),
                     &safe_slot(&self.job.slot),
                 );
                 if let Some(journal) = &self.journal {
                     let _ = fs::remove_file(&journal.path);
                 }
-                let work = self.game_dir.join(WORK_DIR);
+                let work = self.game_dir.join(layout::DOWNLOADING_DIR);
                 // Leftovers (older launchers, stray `.part` files) are garbage once this slot is
                 // complete; only another slot's journal is kept. The directory itself goes away
                 // when nothing remains, because its presence marks the game as unfinished.
@@ -1019,15 +1037,15 @@ impl Run {
                 let _ = fs::remove_dir(&work);
                 let cache = self.cache_dir();
                 remove_dir_if_exists(&cache)?;
-                let _ = fs::remove_dir(self.game_dir.join(PRELOAD_DIR));
+                let _ = fs::remove_dir(self.game_dir.join(layout::PRELOAD_DIR));
             }
-            Action::Preload => {
+            Operation::Preload => {
                 crate::fsutil::atomic_write(
                     &self.cache_dir().join(PRELOAD_READY),
                     self.manifest.id.as_bytes(),
                 )?;
             }
-            Action::Plan => {}
+            Operation::Plan => {}
         }
         self.ctx.reporter.report_now(Progress {
             phase: Phase::Finalizing,
@@ -1060,7 +1078,7 @@ impl Run {
     fn prune_stale(&self) -> u64 {
         // Read here rather than from `self.stored`: a repair loads no stored manifest (it trusts
         // nothing), and a run whose copy was not trusted (see `dirty`) must still be able to clean
-        // up what that copy lists. Same behaviour as the Kuro engine.
+        // up what that copy lists. Same behaviour as the indexed engine.
         let Some(old) = Manifest::load_stored(&self.game_dir, &self.job.slot) else {
             return 0;
         };

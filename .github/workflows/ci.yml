@@ -36,3 +36,14 @@ jobs:
         run: cargo build --locked --all-targets
       - name: Test
         run: cargo test --locked
+
+  msrv:
+    # `rust-version` in Cargo.toml is a promise; this job is what keeps it. Bump both together.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.89
+      - uses: Swatinem/rust-cache@v2
+      - name: Build with the minimum supported Rust
+        run: cargo build --locked --all-targets

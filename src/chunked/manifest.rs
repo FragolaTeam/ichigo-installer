@@ -1,26 +1,19 @@
-//! Fetching, decoding and validating a Sophon manifest, and the copy kept on disk between runs.
+//! Fetching, decoding and validating a chunk manifest, and the copy kept on disk between runs.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use prost::Message;
 
-use super::proto::{FileChunk, SophonManifest, TYPE_DIRECTORY};
+use super::proto::{FileChunk, TYPE_DIRECTORY, WireManifest};
 use crate::error::{InstallError, IoContext, Result};
 use crate::fsutil::atomic_write;
 use crate::http::Http;
-// `safe_slot` used to be defined here; it is part of the disk contract now. Re-exported so the
-// engine and tests keep importing it from the manifest module.
-use crate::layout;
-pub(crate) use crate::layout::safe_slot;
+use crate::layout::{self, safe_slot};
 use crate::progress::{JobContext, Phase, Progress};
 
 /// Manifests are a few MB at most (tens of thousands of files); anything bigger is not one.
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024 * 1024;
-
-/// Where the manifest of what is installed is kept, so the next update only has to look at files
-/// whose entry changed. One file per slot (`game`, `en-us`...).
-pub const STORED_DIR: &str = layout::SOPHON_STORED_DIR;
 
 #[derive(Debug, Clone)]
 pub struct Chunk {
@@ -106,13 +99,13 @@ impl Manifest {
     pub fn from_raw(id: impl Into<String>, raw: Vec<u8>) -> Result<Self> {
         let decoded = zstd::stream::decode_all(&raw[..])
             .map_err(|e| InstallError::InvalidData(format!("manifest is not valid zstd: {e}")))?;
-        let parsed = SophonManifest::decode(&decoded[..]).map_err(|e| {
+        let parsed = WireManifest::decode(&decoded[..]).map_err(|e| {
             InstallError::InvalidData(format!("manifest is not valid protobuf: {e}"))
         })?;
         Self::from_proto(id.into(), parsed, raw)
     }
 
-    fn from_proto(id: String, parsed: SophonManifest, raw: Vec<u8>) -> Result<Self> {
+    fn from_proto(id: String, parsed: WireManifest, raw: Vec<u8>) -> Result<Self> {
         let mut files = Vec::with_capacity(parsed.files.len());
         let mut directories = Vec::new();
         for entry in parsed.files {
@@ -153,14 +146,19 @@ impl Manifest {
 
     /// Persist as the "installed" manifest of `slot`.
     pub fn store(&self, game_dir: &Path, slot: &str) -> Result<()> {
-        let dir = game_dir.join(STORED_DIR);
+        let dir = game_dir.join(layout::CHUNKED_STORED_DIR);
         std::fs::create_dir_all(&dir).context(|| format!("creating {}", dir.display()))?;
         atomic_write(&dir.join(slot_file(slot)), &self.raw)
     }
 
     /// The manifest stored by the last successful install of `slot`, if readable.
     pub fn load_stored(game_dir: &Path, slot: &str) -> Option<Self> {
-        let raw = std::fs::read(game_dir.join(STORED_DIR).join(slot_file(slot))).ok()?;
+        let raw = std::fs::read(
+            game_dir
+                .join(layout::CHUNKED_STORED_DIR)
+                .join(slot_file(slot)),
+        )
+        .ok()?;
         Self::from_raw("stored", raw).ok()
     }
 }

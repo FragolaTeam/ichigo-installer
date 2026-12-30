@@ -1,4 +1,4 @@
-//! Blocking chunk helpers of the Sophon engine: hashing regions of existing files and writing
+//! Blocking chunk helpers of the chunked engine: hashing regions of existing files and writing
 //! decoded chunks at their offsets. Run these inside `spawn_blocking`.
 
 use std::fs::File;
@@ -11,7 +11,7 @@ use crate::error::{InstallError, Result};
 use crate::hash::md5_hex;
 use crate::progress::CancelToken;
 
-// Generic positional I/O lives at crate level (Kuro needs it too); re-exported for the engine.
+// Generic positional I/O lives at crate level (the indexed engine needs it too); re-exported for the engine.
 pub(crate) use crate::localfile::{prepare_file, write_at};
 
 /// For every chunk of `entry`: does the file already hold exactly that chunk's data at its
